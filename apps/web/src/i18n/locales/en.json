@@ -4,7 +4,9 @@
     "explore": "Explore",
     "create": "Create",
     "settings": "Settings",
-    "github": "MnemoCard on GitHub"
+    "github": "MnemoCard on GitHub",
+    "my_decks": "My Decks",
+    "account": "Account"
   },
   "footer": {
     "terms": "Terms",
@@ -324,5 +326,10 @@
     "decks_empty": "No decks for these subjects yet. You can create your own or browse the library.",
     "decks_selected_one": "{{count}} deck selected",
     "decks_selected_other": "{{count}} decks selected"
+  },
+  "my_decks": {
+    "title": "My Decks",
+    "subtitle": "Decks you've created.",
+    "empty": "You haven't created any decks yet."
   }
 }

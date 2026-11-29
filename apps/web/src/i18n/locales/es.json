@@ -4,7 +4,9 @@
     "explore": "Explorar",
     "create": "Crear",
     "settings": "Ajustes",
-    "github": "MnemoCard en GitHub"
+    "github": "MnemoCard en GitHub",
+    "my_decks": "Mis mazos",
+    "account": "Cuenta"
   },
   "footer": {
     "terms": "Términos",
@@ -324,5 +326,10 @@
     "decks_empty": "Aún no hay mazos para estas materias. Puedes crear el tuyo o explorar la biblioteca.",
     "decks_selected_one": "{{count}} mazo seleccionado",
     "decks_selected_other": "{{count}} mazos seleccionados"
+  },
+  "my_decks": {
+    "title": "Mis mazos",
+    "subtitle": "Los mazos que has creado.",
+    "empty": "Aún no has creado ningún mazo."
   }
 }

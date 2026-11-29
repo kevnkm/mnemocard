@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { LogOut, Settings } from 'lucide-react';
+import { Layers, LogOut, Settings } from 'lucide-react';
 
 import { StableLabel } from '@/components/stable-label';
 import { useI18n } from '@/i18n';
 import { isFirebaseConfigured } from '@/lib/firebase';
+import type { AuthUser } from '@/lib/cloud-decks';
 import { signInWithGoogle, signOutWebUser, useWebStore } from '@/lib/local-store';
 
 export function Navbar() {
@@ -90,30 +91,7 @@ export function Navbar() {
 
           {isFirebaseConfigured &&
             (authUser ? (
-              <div className="flex items-center gap-1 pl-1">
-                {authUser.photoURL ? (
-                  <img
-                    src={authUser.photoURL}
-                    alt={authUser.displayName ?? ''}
-                    title={authUser.displayName ?? authUser.email ?? ''}
-                    referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-full border border-border object-cover"
-                  />
-                ) : (
-                  <span className="w-6 h-6 rounded-full bg-muted text-xs font-medium flex items-center justify-center">
-                    {(authUser.displayName ?? authUser.email ?? 'U').slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void signOutWebUser()}
-                  aria-label={t('auth.sign_out')}
-                  title={t('auth.sign_out')}
-                  className="w-8 h-8 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <ProfileMenu user={authUser} />
             ) : (
               <button
                 type="button"
@@ -127,5 +105,96 @@ export function Navbar() {
         </div>
       </div>
     </header>
+  );
+}
+
+/** Avatar button that opens a small account menu (My Decks, Sign out). */
+function ProfileMenu({ user }: { user: AuthUser }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const name = user.displayName ?? user.email ?? '';
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const itemClass =
+    'w-full h-9 px-3 flex items-center gap-2 text-sm rounded-md hover:bg-muted cursor-pointer text-left';
+
+  return (
+    <div ref={rootRef} className="relative pl-1">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-label={t('nav.account')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={name}
+        className="w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-muted"
+      >
+        {user.photoURL ? (
+          <img
+            src={user.photoURL}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-6 h-6 rounded-full border border-border object-cover"
+          />
+        ) : (
+          <span className="w-6 h-6 rounded-full bg-muted text-xs font-medium flex items-center justify-center">
+            {(name || 'U').slice(0, 1).toUpperCase()}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-1rem)] rounded-lg border border-border bg-background shadow-lg p-1"
+        >
+          {(user.displayName || user.email) && (
+            <div className="px-3 py-2 border-b border-border mb-1 min-w-0">
+              {user.displayName && (
+                <div className="text-sm font-medium truncate">{user.displayName}</div>
+              )}
+              {user.email && (
+                <div className="text-xs text-muted-foreground truncate">{user.email}</div>
+              )}
+            </div>
+          )}
+          <Link
+            to="/decks"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className={itemClass}
+          >
+            <Layers className="w-4 h-4 text-muted-foreground" />
+            {t('nav.my_decks')}
+          </Link>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              void signOutWebUser();
+            }}
+            className={itemClass}
+          >
+            <LogOut className="w-4 h-4 text-muted-foreground" />
+            {t('auth.sign_out')}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

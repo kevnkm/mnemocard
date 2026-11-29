@@ -4,7 +4,9 @@
     "explore": "Explorer",
     "create": "Créer",
     "settings": "Réglages",
-    "github": "MnemoCard sur GitHub"
+    "github": "MnemoCard sur GitHub",
+    "my_decks": "Mes decks",
+    "account": "Compte"
   },
   "footer": {
     "terms": "Conditions",
@@ -324,5 +326,10 @@
     "decks_empty": "Pas encore de paquets pour ces matières. Créez le vôtre ou parcourez la bibliothèque.",
     "decks_selected_one": "{{count}} paquet sélectionné",
     "decks_selected_other": "{{count}} paquets sélectionnés"
+  },
+  "my_decks": {
+    "title": "Mes decks",
+    "subtitle": "Les decks que vous avez créés.",
+    "empty": "Vous n'avez encore créé aucun deck."
   }
 }

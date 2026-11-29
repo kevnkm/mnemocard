@@ -4,7 +4,9 @@
     "explore": "탐색",
     "create": "만들기",
     "settings": "설정",
-    "github": "GitHub의 MnemoCard"
+    "github": "GitHub의 MnemoCard",
+    "my_decks": "내 덱",
+    "account": "계정"
   },
   "footer": {
     "terms": "이용약관",
@@ -322,5 +324,10 @@
     "decks_hint": "선택한 분야에 맞춰 골랐어요. 홈에 추가해 보세요.",
     "decks_empty": "아직 이 분야의 덱이 없어요. 직접 만들거나 라이브러리를 둘러보세요.",
     "decks_selected_other": "덱 {{count}}개 선택됨"
+  },
+  "my_decks": {
+    "title": "내 덱",
+    "subtitle": "내가 만든 덱입니다.",
+    "empty": "아직 만든 덱이 없습니다."
   }
 }

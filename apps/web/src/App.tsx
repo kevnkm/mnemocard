@@ -11,6 +11,7 @@ const EditorPage = lazy(() => import('@/pages/editor-page'));
 const ExplorePage = lazy(() => import('@/pages/explore-page'));
 const DeckDetailPage = lazy(() => import('@/pages/deck-detail-page'));
 const SettingsPage = lazy(() => import('@/pages/settings-page'));
+const MyDecksPage = lazy(() => import('@/pages/my-decks-page'));
 const StudyPage = lazy(() => import('@/pages/study-page'));
 const TestPage = lazy(() => import('@/pages/test-page'));
 const TodayPage = lazy(() => import('@/pages/today-page'));
@@ -52,6 +53,7 @@ const STATIC_TITLE_KEYS: Record<string, string> = {
   '/explore': 'nav.explore',
   '/create': 'nav.create',
   '/settings': 'nav.settings',
+  '/decks': 'nav.my_decks',
   '/terms': 'titles.terms',
   '/privacy': 'titles.privacy',
 };
@@ -108,6 +110,7 @@ export default function App() {
             <Route path="/study/:id" element={<StudyPage />} />
             <Route path="/skim/:id" element={<SkimRedirect />} />
             <Route path="/test/:id" element={<TestPage />} />
+            <Route path="/decks" element={<MyDecksPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/terms" element={<LegalPage kind="terms" />} />
             <Route path="/privacy" element={<LegalPage kind="privacy" />} />

@@ -4,7 +4,9 @@
     "explore": "探す",
     "create": "作成",
     "settings": "設定",
-    "github": "GitHub の MnemoCard"
+    "github": "GitHub の MnemoCard",
+    "my_decks": "マイデッキ",
+    "account": "アカウント"
   },
   "footer": {
     "terms": "利用規約",
@@ -322,5 +324,10 @@
     "decks_hint": "選んだ分野に合わせて選びました。ホームに追加できます。",
     "decks_empty": "この分野のデッキはまだありません。自分で作るか、ライブラリを探してみましょう。",
     "decks_selected_other": "{{count}} 個のデッキを選択中"
+  },
+  "my_decks": {
+    "title": "マイデッキ",
+    "subtitle": "あなたが作成したデッキです。",
+    "empty": "まだデッキを作成していません。"
   }
 }
