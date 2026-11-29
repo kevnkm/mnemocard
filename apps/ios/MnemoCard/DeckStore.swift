@@ -10,6 +10,8 @@ import Observation
 @Observable
 final class DeckStore {
   private(set) var decks: [Deck] = []
+  /// The signed-in Firebase user, or nil while signed out or when Firebase isn't configured.
+  private(set) var account: Account?
 
   @ObservationIgnored private let fileURL: URL
   @ObservationIgnored private var userDecks: CollectionReference?
@@ -47,6 +49,7 @@ final class DeckStore {
     authHandle = Auth.auth().addStateDidChangeListener { [weak self] auth, user in
       MainActor.assumeIsolated {
         guard let self else { return }
+        self.account = user.map(Account.init)
         guard let user else {
           auth.signInAnonymously { _, error in
             if let error { print("[Firestore] Anonymous sign-in failed, so decks stay local: \(error)") }

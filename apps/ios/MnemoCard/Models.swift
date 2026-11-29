@@ -1,4 +1,20 @@
+import FirebaseAuth
 import Foundation
+
+/// The Firebase user behind the decks. Anonymous until a sign-in provider is linked.
+struct Account: Equatable {
+  var uid: String
+  var displayName: String?
+  var email: String?
+  var isAnonymous: Bool
+
+  init(_ user: User) {
+    uid = user.uid
+    displayName = user.displayName
+    email = user.email
+    isAnonymous = user.isAnonymous
+  }
+}
 
 struct Card: Identifiable, Codable, Hashable {
   var id = UUID().uuidString

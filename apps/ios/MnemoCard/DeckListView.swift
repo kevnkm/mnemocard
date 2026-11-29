@@ -35,6 +35,13 @@ struct DeckListView: View {
       .navigationTitle("MnemoCard")
       .navigationDestination(for: Deck.self) { DeckView(deck: $0) }
       .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          NavigationLink {
+            ProfileView()
+          } label: {
+            Label("Profile", systemImage: "person.crop.circle")
+          }
+        }
         ToolbarItem(placement: .primaryAction) {
           Button("Generate", systemImage: "sparkles") { showingGenerator = true }
         }
