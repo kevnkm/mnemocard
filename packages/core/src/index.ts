@@ -1,5 +1,7 @@
 export * from './types';
+export * from './field-kinds';
 export * from './field-languages';
+export * from './fill-plan';
 export * from './constants';
 export * from './colors';
 export * from './srs';
