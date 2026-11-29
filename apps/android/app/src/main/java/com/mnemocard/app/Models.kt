@@ -12,6 +12,14 @@ data class Card(
     val mnemonic: String,
 )
 
+/** The Firebase user behind the decks. Anonymous until a sign-in provider is linked. */
+data class Account(
+    val uid: String,
+    val displayName: String?,
+    val email: String?,
+    val isAnonymous: Boolean,
+)
+
 data class Deck(
     val id: String = UUID.randomUUID().toString(),
     val title: String,

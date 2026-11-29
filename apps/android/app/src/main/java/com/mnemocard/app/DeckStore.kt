@@ -28,6 +28,10 @@ object DeckStore {
     private val _decks = MutableStateFlow<List<Deck>>(emptyList())
     val decks: StateFlow<List<Deck>> = _decks.asStateFlow()
 
+    private val _account = MutableStateFlow<Account?>(null)
+    /** The signed-in Firebase user, or null while signed out or when Firebase isn't configured. */
+    val account: StateFlow<Account?> = _account.asStateFlow()
+
     private var userDecks: CollectionReference? = null
     private var listener: ListenerRegistration? = null
     private var uid: String? = null
@@ -58,6 +62,9 @@ object DeckStore {
     private fun startCloudSync() {
         Firebase.auth.addAuthStateListener { auth ->
             val user = auth.currentUser
+            _account.value = user?.let {
+                Account(it.uid, it.displayName?.ifBlank { null }, it.email?.ifBlank { null }, it.isAnonymous)
+            }
             if (user == null) {
                 auth.signInAnonymously()
                     .addOnFailureListener { Log.w(TAG, "Anonymous sign-in failed, so decks stay local", it) }

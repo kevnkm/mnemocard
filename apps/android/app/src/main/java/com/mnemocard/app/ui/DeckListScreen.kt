@@ -33,9 +33,19 @@ fun DeckListScreen(
     onOpen: (Deck) -> Unit,
     onDelete: (Deck) -> Unit,
     onGenerate: () -> Unit,
+    onProfile: () -> Unit,
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text("MnemoCard") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("MnemoCard") },
+                actions = {
+                    IconButton(onClick = onProfile) {
+                        Icon(painterResource(R.drawable.ic_person), contentDescription = "Profile")
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onGenerate,
