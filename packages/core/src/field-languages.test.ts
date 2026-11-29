@@ -5,7 +5,6 @@ import {
   effectiveFieldLang,
   fieldHasLanguage,
   fieldLangOptions,
-  findFieldLanguageWarnings,
   isFieldLangConfigurable,
   langBadge,
   langForNewField,
@@ -56,15 +55,21 @@ describe('langForNewField', () => {
     expect(langForNewField([])).toBe('en');
   });
 
-  it('aligns subject-bound labels with subject and target-bound labels with target', () => {
-    const bilingual: FieldConfig[] = [
-      { label: 'term', type: 'text', lang: 'en', role: 'subject' },
-      { label: 'definition', type: 'text', lang: 'ko', role: 'target' },
-    ];
+  it('gives word-based labels the term’s language and notes the definition’s', () => {
+    const bilingual = [text('term', 'en'), text('definition', 'ko')];
     expect(langForNewField(bilingual, 'example')).toBe('en');
     expect(langForNewField(bilingual, 'synonym')).toBe('en');
     expect(langForNewField(bilingual, 'mnemonics')).toBe('ko');
     expect(langForNewField(bilingual, 'note')).toBe('ko');
+  });
+
+  it('finds the term by label, not by role', () => {
+    const stale: FieldConfig[] = [
+      { label: 'definition', type: 'text', lang: 'ko', role: 'subject' },
+      { label: 'term', type: 'text', lang: 'en', role: 'target' },
+    ];
+    expect(langForNewField(stale, 'example')).toBe('en');
+    expect(langForNewField(stale, 'hint')).toBe('ko');
   });
 });
 
@@ -77,52 +82,22 @@ describe('relabelField', () => {
     const fields = [text('kanji', 'ja'), text('definition', 'ko')];
     expect(relabelField(fields, 0, 'term').lang).toBe('ko');
   });
-  it('keeps the language between free labels when no anchor exists', () => {
+  it('keeps the language between free labels when no other column decides it', () => {
     expect(relabelField([text('term', 'fr')], 0, 'note').lang).toBe('fr');
   });
-  it('switches subject-bound fields to subject language and target-bound fields to target language', () => {
-    const fields: FieldConfig[] = [
-      { label: 'term', type: 'text', lang: 'en', role: 'subject' },
-      { label: 'definition', type: 'text', lang: 'ko', role: 'target' },
-      { label: 'other', type: 'text', lang: 'ko', role: 'none' },
-    ];
+  it('moves word-based labels to the term’s language and notes to the definition’s', () => {
+    const fields = [text('term', 'en'), text('definition', 'ko'), text('other', 'ko')];
     expect(relabelField(fields, 2, 'example').lang).toBe('en');
     expect(relabelField(fields, 2, 'pronunciation').lang).toBe('en');
-    const withExample: FieldConfig[] = [
-      fields[0]!,
-      fields[1]!,
-      { label: 'example', type: 'text', lang: 'en', role: 'none' },
-    ];
+    const withExample = [text('term', 'en'), text('definition', 'ko'), text('example', 'en')];
     expect(relabelField(withExample, 2, 'mnemonics').lang).toBe('ko');
   });
-});
-
-describe('findFieldLanguageWarnings', () => {
-  it('flags subject-bound fields whose language differs from the subject', () => {
-    const fields: FieldConfig[] = [
-      { label: 'term', type: 'text', lang: 'en', role: 'subject' },
-      { label: 'definition', type: 'text', lang: 'ko', role: 'target' },
-      { label: 'example', type: 'text', lang: 'ko', role: 'none' },
-      { label: 'mnemonics', type: 'text', lang: 'ko', role: 'none' },
-    ];
-    expect(findFieldLanguageWarnings(fields)).toEqual([
-      {
-        fieldIndex: 2,
-        fieldLabel: 'example',
-        currentLang: 'ko',
-        expectedLang: 'en',
-        subjectLabel: 'term',
-      },
-    ]);
+  it('reads a kanji column in Japanese', () => {
+    expect(relabelField([text('term'), text('kanji', 'ja'), text('other')], 2, 'reading').lang).toBe('ja');
   });
-
-  it('returns empty when subject-bound fields match the subject language', () => {
-    const fields: FieldConfig[] = [
-      { label: 'term', type: 'text', lang: 'en', role: 'subject' },
-      { label: 'definition', type: 'text', lang: 'ko', role: 'target' },
-      { label: 'example', type: 'text', lang: 'en', role: 'none' },
-    ];
-    expect(findFieldLanguageWarnings(fields)).toEqual([]);
+  it('doesn’t translate into the term’s own language or repeat a column', () => {
+    expect(relabelField([text('term'), text('definition'), text('other', 'ko')], 2, 'translation').lang).toBe('ko');
+    expect(relabelField([text('term'), text('definition', 'ko'), text('other', 'fr')], 2, 'definition').lang).toBe('fr');
   });
 });
 

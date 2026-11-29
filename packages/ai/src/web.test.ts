@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FirebaseApp } from 'firebase/app';
+import { planColumns, type FieldConfig } from '@mnemocard/core';
 
 const { mockGenerateContentStream, mockGetGenerativeModel } = vi.hoisted(() => ({
   mockGenerateContentStream: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('firebase/ai', () => ({
     object: vi.fn((def) => def),
     string: vi.fn(() => ({ type: 'string' })),
     number: vi.fn(() => ({ type: 'number' })),
+    integer: vi.fn(() => ({ type: 'integer' })),
     boolean: vi.fn(() => ({ type: 'boolean' })),
     array: vi.fn((def) => ({ type: 'array', ...def })),
   },
@@ -35,7 +37,7 @@ vi.mock('firebase/ai', () => ({
   },
 }));
 
-import { HybridInferenceMode } from './types';
+import { HybridInferenceMode, type FillFieldsInput } from './types';
 import { createWebHybridAIClient } from './web';
 
 function createFakeStream(chunks: unknown[], aggregated: unknown) {
@@ -326,11 +328,14 @@ describe('createWebHybridAIClient thought streaming', () => {
         firebaseApp: fakeApp,
         initialMode: HybridInferenceMode.PREFER_ON_DEVICE,
       });
-      await client.fillDeckFields({
-        fieldConfigs: [field('term', 'es'), field('latex', 'ko'), field('pinyin', 'en')],
-        cards: [{ id: '1', content: ['hola', '', ''] }],
-      });
-      // LaTeX has no language, and pinyin is always Chinese.
+      const fill = (fields: FieldConfig[], content: string[], cells: number[]) =>
+        client.fillFields({ fields, columns: planColumns(fields), cards: [{ id: '1', content, cells }] });
+
+      // LaTeX has no language, so its stored Korean doesn't count.
+      await fill([field('term', 'es'), field('latex', 'ko')], ['hola', ''], [1]);
+      expect(mockGetGenerativeModel.mock.lastCall![1].mode).toBe('prefer_on_device');
+      // Pinyin is always Chinese, whatever language is stored on it.
+      await fill([field('character', 'zh-Hans'), field('pinyin', 'en')], ['你好', ''], [1]);
       expect(mockGetGenerativeModel.mock.lastCall![1].mode).toBe('only_in_cloud');
     });
 
@@ -345,5 +350,73 @@ describe('createWebHybridAIClient thought streaming', () => {
       await client.evaluateRecall({ term: 't', expectedDefinition: 'd', userAnswer: 'a', language });
       expect(mockGetGenerativeModel.mock.lastCall![1].mode).toBe(expected);
     });
+  });
+});
+
+describe('createWebHybridAIClient language routing and fillFields', () => {
+  const fakeApp = {} as FirebaseApp;
+  const text = (label: string, lang = 'en'): FieldConfig => ({ label, type: 'text', lang, role: 'none' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetGenerativeModel.mockReturnValue({ generateContentStream: mockGenerateContentStream });
+  });
+
+  function respondWith(payload: unknown, inferenceSource = 'in_cloud') {
+    const json = JSON.stringify(payload);
+    mockGenerateContentStream.mockResolvedValue(
+      createFakeStream([{ candidates: [{ content: { parts: [{ text: json }] } }] }], {
+        text: () => json,
+        inferenceSource,
+      })
+    );
+  }
+
+  function fillInput(fields: FieldConfig[], content: string[], cells: number[]): FillFieldsInput {
+    const cards = [{ id: 'card-a', content, cells }];
+    return { fields, columns: planColumns(fields, cards), cards };
+  }
+
+  it('fills cells with low thinking and returns them by card id', async () => {
+    respondWith({ cells: [{ card: 1, field: 2, value: '사과' }] });
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.ONLY_IN_CLOUD });
+
+    const result = await client.fillFields(fillInput([text('term'), text('definition', 'ko')], ['apple', ''], [1]));
+
+    expect(result.data.cells).toEqual([{ cardId: 'card-a', field: 1, value: '사과' }]);
+    const params = mockGetGenerativeModel.mock.calls[0]![1];
+    expect(params.inCloudParams.generationConfig.thinkingConfig.thinkingLevel).toBe('LOW');
+    expect(params.inCloudParams.generationConfig.responseSchema).toBeDefined();
+    expect(mockGenerateContentStream.mock.calls[0]![0]).toContain('2. definition (Korean)');
+  });
+
+  it('sends Korean to the cloud even when on-device is preferred', async () => {
+    respondWith({ cells: [] });
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.PREFER_ON_DEVICE });
+
+    await client.fillFields(fillInput([text('term'), text('definition', 'ko')], ['apple', ''], [1]));
+
+    expect(mockGetGenerativeModel.mock.calls[0]![1].mode).toBe('only_in_cloud');
+  });
+
+  it('keeps languages the on-device model supports on device', async () => {
+    respondWith({ cells: [] }, 'on_device');
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.PREFER_ON_DEVICE });
+
+    await client.fillFields(fillInput([text('term'), text('definition', 'ko'), text('example')], ['apple', '', ''], [2]));
+
+    // The Korean definition column is empty and not being written, so only English is involved.
+    const params = mockGetGenerativeModel.mock.calls[0]![1];
+    expect(params.mode).toBe('prefer_on_device');
+    expect(params.onDeviceParams.createOptions.expectedOutputs).toEqual([{ type: 'text', languages: ['en'] }]);
+  });
+
+  it('never leaves the device in only-on-device mode', async () => {
+    respondWith({ title: 'x', description: 'y', cards: [] }, 'on_device');
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.ONLY_ON_DEVICE });
+
+    await client.generateDeck({ topicOrNotes: 'fruit', cardCount: 1, fieldConfigs: [text('term'), text('definition', 'ko')] });
+
+    expect(mockGetGenerativeModel.mock.calls[0]![1].mode).toBe('only_on_device');
   });
 });

@@ -1,61 +1,25 @@
-import {
-  effectiveFieldLang,
-  fieldLanguage,
-  toFieldLabelId,
-  type FieldConfig,
-} from '@mnemocard/core';
-import type {
-  EvaluateRecallInput,
-  EvaluateRecallOutput,
-  FillDeckFieldsInput,
-  FillDeckFieldsOutput,
-  GenerateDeckInput,
-  GeneratedDeckOutput,
-} from './types';
+import { planColumns, type ColumnFillPlan, type FieldConfig } from '@mnemocard/core';
 
-/** Extra guidance for labels whose content has a specific form. */
-const FIELD_FORMAT_HINTS: Record<string, string> = {
-  definition: 'concise clear meaning or definition',
-  translation: 'natural direct translation',
-  example: 'one natural example sentence using the subject term',
-  context: 'brief usage context or nuance',
-  synonym: '1-3 close synonyms',
-  antonym: '1-3 clear antonyms',
-  conjugation: 'key conjugated forms',
-  grammar: 'brief grammar pattern or usage note',
-  reading: 'phonetic reading (e.g., hiragana/kana for Japanese)',
-  etymology: 'brief word origin or root breakdown',
-  kanji: 'kanji only',
-  romaji: 'Hepburn romanization',
-  pinyin: 'Hanyu Pinyin with tone marks',
-  pronunciation: 'how it is pronounced',
-  latex: 'LaTeX source without $ delimiters',
-  equation: 'plain-text equation',
-  formula: 'plain-text formula',
-  code: 'source code',
-  mnemonics: 'one vivid memory hook',
-  story: 'one-sentence vivid mnemonic story',
-  acronym: 'memorable acronym breakdown',
-  analogy: 'vivid relatable analogy',
-  hint: 'subtle recall cue without giving away the answer',
-  note: 'brief helpful study note',
-  key_takeaway: 'single concise takeaway',
-};
+import { checkFilledCell } from './fill-checks';
+import { columnHeading, describeFillColumn } from './fill-prompt';
+import type { EvaluateRecallInput, EvaluateRecallOutput, GenerateDeckInput, GeneratedDeckOutput } from './types';
+
+const APP_NAME = 'MnemoCard';
+
+/** How many of the deck's existing terms the deck prompt lists, so new cards don't repeat them. */
+const MAX_EXISTING_TERMS = 60;
 
 /**
- * One line per field, e.g. `2. definition (Korean)`. Media fields are marked
- * empty because the model can't produce them.
+ * One line per field saying what goes in it, e.g. `2. definition (Korean): A concise
+ * definition of column 1 (term), written in Korean.` Columns AI doesn't write
+ * (media, an example in a language other than the term's…) are always "", as
+ * when filling cards.
  */
 export function describeDeckFields(fields: readonly FieldConfig[]): string[] {
-  return fields.map((f, i) => {
-    const id = toFieldLabelId(f.label);
-    const name = (id ?? f.label).replace(/_/g, ' ');
-    if (f.type !== 'text') return `${i + 1}. ${name}: always ""`;
-    const lang = effectiveFieldLang(f);
-    const parts = [lang ? `${name} (${fieldLanguage(lang).english})` : name];
-    const hint = id ? FIELD_FORMAT_HINTS[id] : undefined;
-    if (hint) parts.push(hint);
-    return `${i + 1}. ${parts.join(': ')}`;
+  const columns = planColumns(fields);
+  return fields.map((_, i) => {
+    const description = columns[i]!.blocked ? 'always ""' : describeFillColumn(fields, columns, i);
+    return `${columnHeading(fields, columns, i)}: ${description}`;
   });
 }
 
@@ -69,9 +33,13 @@ export function buildGenerateDeckPrompt(input: GenerateDeckInput): string {
   const exampleContent = fields
     ? `[${fields.map((_, i) => `"field ${i + 1}"`).join(', ')}]`
     : '["Term or prompt", "Concise clear definition", "One-sentence vivid mnemonic story"]';
+  const existing = (input.existingTerms ?? [])
+    .map((term) => term.trim())
+    .filter(Boolean)
+    .slice(0, MAX_EXISTING_TERMS);
 
   return [
-    'You are MnemoCard, an expert learning-science and mnemonic tutor.',
+    `You are ${APP_NAME}, an expert learning-science and mnemonic tutor.`,
     fields
       ? `Generate a flashcard study deck of exactly ${input.cardCount} cards. Write the title and description in ${language}.`
       : `Generate a flashcard study deck of exactly ${input.cardCount} cards in ${language}.`,
@@ -80,6 +48,9 @@ export function buildGenerateDeckPrompt(input: GenerateDeckInput): string {
           `Each card's "content" has exactly ${fields.length} entries, in this order, each in the language given:`,
           ...describeDeckFields(fields),
         ]
+      : []),
+    ...(existing.length
+      ? [`The deck already has cards for ${JSON.stringify(existing)}. Write cards for other items.`]
       : []),
     interestsText,
     'Return ONLY valid JSON matching this exact structure (no markdown fences):',
@@ -99,88 +70,10 @@ export function buildGenerateDeckPrompt(input: GenerateDeckInput): string {
   ].join('\n');
 }
 
-export function buildFillFieldsPrompt(input: FillDeckFieldsInput): string {
-  const fields = input.fieldConfigs;
-  const fieldLines = describeDeckFields(fields).map((line, i) => {
-    const role = fields[i]?.role;
-    return role && role !== 'none' ? `${line} [${role}]` : line;
-  });
-
-  const contextLines: string[] = [];
-  if (input.deckTitle?.trim()) contextLines.push(`Deck title: ${input.deckTitle.trim()}`);
-  if (input.deckDescription?.trim()) {
-    contextLines.push(`Deck description: ${input.deckDescription.trim()}`);
-  }
-  if (input.category?.trim() && input.category !== 'other') {
-    contextLines.push(`Category: ${input.category.trim()}`);
-  }
-  if (input.interests && input.interests.length > 0) {
-    contextLines.push(
-      `Personalize any mnemonic/story/analogy fields around these learner interests when helpful: ${input.interests.join(', ')}.`
-    );
-  }
-
-  const cardsPayload = input.cards.map((card) => ({
-    id: card.id,
-    content: fields.map((_, idx) => card.content[idx] ?? ''),
-  }));
-
-  return [
-    'You are MnemoCard, an expert flashcard editor and multilingual tutor.',
-    `Fill ONLY the empty ("") text entries in each card's "content" array.`,
-    `Every card's "content" must have exactly ${fields.length} entries in this order, strictly matching each field's specified language and format:`,
-    ...fieldLines,
-    'Rules:',
-    '- Keep every already-filled (non-empty) string verbatim without changing it.',
-    '- Write each newly filled cell strictly in that column\'s specified language.',
-    '- Anchor example sentences, synonyms, antonyms, readings, conjugations, and pronunciations to the card\'s [subject] term.',
-    '- Keep non-text media fields (image/audio/video) as "".',
-    '- Return the same cards in the same order with the same "id" values.',
-    ...contextLines,
-    'Return ONLY valid JSON matching this exact structure (no markdown fences):',
-    '{"cards":[{"id":"...","content":["..."]}]}',
-    '',
-    'Cards to complete:',
-    JSON.stringify({ cards: cardsPayload }),
-  ].join('\n');
-}
-
-export function normalizeFilledCards(
-  raw: Partial<FillDeckFieldsOutput>,
-  input: FillDeckFieldsInput
-): FillDeckFieldsOutput {
-  const rawCards = Array.isArray(raw.cards) ? raw.cards : [];
-  const rawById = new Map<string, string[]>();
-  for (const c of rawCards) {
-    if (c && typeof c.id === 'string' && Array.isArray(c.content)) {
-      rawById.set(c.id, c.content.map((v) => String(v ?? '').trim()));
-    }
-  }
-
-  const cards = input.cards.map((orig, idx) => {
-    const candidate =
-      rawById.get(orig.id) ??
-      (Array.isArray(rawCards[idx]?.content)
-        ? rawCards[idx]!.content.map((v) => String(v ?? '').trim())
-        : []);
-
-    const merged = input.fieldConfigs.map((cfg, fIdx) => {
-      const existing = orig.content[fIdx] ?? '';
-      // Never overwrite an already-filled cell or populate a non-text media column.
-      if (existing.trim().length > 0 || cfg.type !== 'text') return existing;
-      return candidate[fIdx] ?? '';
-    });
-
-    return { id: orig.id, content: merged };
-  });
-
-  return { cards };
-}
-
 export function buildEvaluateRecallPrompt(input: EvaluateRecallInput): string {
   const language = input.language || 'English';
   return [
-    'You are MnemoCard, an encouraging active-recall tutor.',
+    `You are ${APP_NAME}, an encouraging active-recall tutor.`,
     `Grade the learner's free-recall answer semantically in ${language}.`,
     `Prompt/Term: ${input.term}`,
     `Expected Meaning: ${input.expectedDefinition}`,
@@ -207,11 +100,33 @@ export function extractJsonObject<T>(rawText: string): T {
   return JSON.parse(slice) as T;
 }
 
+/**
+ * A generated card's content shaped to the deck's fields: one entry per field, ""
+ * in columns AI doesn't write, and "" for values in the wrong script or format
+ * (an example that isn't in the term's language), as when filling cards.
+ */
+function keepValidCells(
+  fields: readonly FieldConfig[],
+  columns: readonly ColumnFillPlan[],
+  content: readonly string[]
+): string[] {
+  const shaped = fields.map((_, i) => (columns[i]!.blocked ? '' : (content[i] ?? '')));
+  return shaped.map((value, i) => {
+    if (!value) return value;
+    const column = columns[i]!;
+    const anchorValue = column.anchor === undefined ? undefined : shaped[column.anchor];
+    const check = checkFilledCell({ value, field: fields[i]!, column, anchorValue });
+    return !check.ok && check.hard ? '' : value;
+  });
+}
+
 export function normalizeGeneratedDeck(
   raw: Partial<GeneratedDeckOutput>,
   fallback: GenerateDeckInput
 ): GeneratedDeckOutput {
   const cards = Array.isArray(raw.cards) ? raw.cards : [];
+  const fields = fallback.fieldConfigs?.length ? fallback.fieldConfigs : null;
+  const columns = fields ? planColumns(fields) : null;
   return {
     title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : 'Generated Study Deck',
     description:
@@ -222,10 +137,13 @@ export function normalizeGeneratedDeck(
     subject: typeof raw.subject === 'string' && raw.subject.trim() ? raw.subject.trim() : fallback.subject || 'general',
     cards: cards
       .filter((c) => Array.isArray(c?.content) && c.content.length >= 2)
-      .map((c) => ({
-        content: c.content.map((item) => String(item ?? '').trim()),
-        mnemonic: c.mnemonic,
-      })),
+      .map((c) => {
+        const content = c.content.map((item) => String(item ?? '').trim());
+        return {
+          content: fields && columns ? keepValidCells(fields, columns, content) : content,
+          mnemonic: c.mnemonic,
+        };
+      }),
   };
 }
 

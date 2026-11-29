@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { FieldConfig } from '@mnemocard/core';
 import {
   buildEvaluateRecallPrompt,
-  buildFillFieldsPrompt,
   buildGenerateDeckPrompt,
   extractJsonObject,
-  normalizeFilledCards,
   normalizeGeneratedDeck,
   normalizeRecallOutput,
 } from './prompts';
@@ -40,24 +39,33 @@ describe('prompt builders', () => {
     expect(p).toContain('Krebs cycle');
   });
 
-  it('lists each field with its language when fields are given', () => {
+  it('describes each field the way filling cards does', () => {
     const p = buildGenerateDeckPrompt({
-      topicOrNotes: 'Mandarin greetings',
+      topicOrNotes: 'Fruit',
       cardCount: 3,
       fieldConfigs: [
         { label: 'term', type: 'text', lang: 'en', role: 'subject' },
         { label: 'definition', type: 'text', lang: 'ko', role: 'target' },
-        { label: 'pinyin', type: 'text', lang: 'zh-Hant', role: 'none' },
+        { label: 'example', type: 'text', lang: 'ko', role: 'none' },
         { label: 'latex', type: 'text', lang: 'en', role: 'none' },
         { label: 'image', type: 'image', lang: 'en', role: 'none' },
       ],
     });
     expect(p).toContain('exactly 5 entries');
-    expect(p).toContain('1. term (English)');
-    expect(p).toContain('2. definition (Korean)');
-    expect(p).toContain('3. pinyin (Traditional Chinese): Hanyu Pinyin with tone marks');
-    expect(p).toContain('4. latex: LaTeX source');
+    expect(p).toContain('1. term (English) [main term]: The word or phrase this card teaches, in English.');
+    expect(p).toContain('2. definition (Korean): A concise definition of column 1 (term), written in Korean.');
+    // An example has to be in the term's language, so a Korean one stays empty.
+    expect(p).toContain('3. example (Korean): always ""');
+    expect(p).toContain('4. latex: LaTeX source without $ delimiters.');
     expect(p).toContain('5. image: always ""');
+  });
+
+  it('lists the deck’s existing terms so new cards differ', () => {
+    const input = { topicOrNotes: 'Fruit', cardCount: 3 };
+    expect(buildGenerateDeckPrompt({ ...input, existingTerms: ['apple', ' ', 'pear'] })).toContain(
+      'already has cards for ["apple","pear"]'
+    );
+    expect(buildGenerateDeckPrompt(input)).not.toContain('already has cards');
   });
 
   it('defaults the language to English', () => {
@@ -101,6 +109,28 @@ describe('normalizeGeneratedDeck', () => {
     expect(deck.cards).toHaveLength(1);
     expect(deck.cards[0]!.content).toEqual(['a', 'b']);
   });
+
+  it('shapes content to the deck’s fields, leaving out what filling would reject', () => {
+    const fieldConfigs: FieldConfig[] = [
+      { label: 'term', type: 'text', lang: 'en', role: 'none' },
+      { label: 'definition', type: 'text', lang: 'ko', role: 'none' },
+      { label: 'example', type: 'text', lang: 'ko', role: 'none' },
+      { label: 'image', type: 'image', lang: 'en', role: 'none' },
+    ];
+    const deck = normalizeGeneratedDeck(
+      {
+        cards: [
+          { content: ['apple', '사과', '사과를 먹었다.', 'https://x/apple.png', 'extra'] },
+          { content: ['pear', 'a sweet fruit', '', ''] },
+        ],
+      },
+      { ...fallback, fieldConfigs }
+    );
+    expect(deck.cards.map((c) => c.content)).toEqual([
+      ['apple', '사과', '', ''],
+      ['pear', '', '', ''],
+    ]);
+  });
 });
 
 describe('normalizeRecallOutput', () => {
@@ -118,66 +148,5 @@ describe('normalizeRecallOutput', () => {
     const out = normalizeRecallOutput({});
     expect(out.score).toBe(0.5);
     expect(out.feedback).not.toBe('');
-  });
-});
-
-describe('fillDeckFields prompt & normalizer', () => {
-  const fieldConfigs = [
-    { label: 'term', type: 'text' as const, lang: 'en', role: 'subject' as const },
-    { label: 'definition', type: 'text' as const, lang: 'ko', role: 'target' as const },
-    { label: 'example', type: 'text' as const, lang: 'en', role: 'none' as const },
-    { label: 'image', type: 'image' as const, lang: 'en', role: 'none' as const },
-  ];
-
-  it('describes each column language, role, and cards to complete', () => {
-    const p = buildFillFieldsPrompt({
-      fieldConfigs,
-      deckTitle: 'TOEIC Vocab',
-      cards: [{ id: 'c1', content: ['ephemeral', '', '', ''] }],
-    });
-    expect(p).toContain('1. term (English) [subject]');
-    expect(p).toContain('2. definition (Korean)');
-    expect(p).toContain('3. example (English)');
-    expect(p).toContain('4. image: always ""');
-    expect(p).toContain('"ephemeral"');
-  });
-
-  it('preserves already-filled cells verbatim and keeps media cells empty', () => {
-    const out = normalizeFilledCards(
-      {
-        cards: [
-          {
-            id: 'c1',
-            content: ['MODIFIED', '일시적인', 'Cherry blossoms are ephemeral.', 'should-not-fill'],
-          },
-        ],
-      },
-      {
-        fieldConfigs,
-        cards: [{ id: 'c1', content: ['ephemeral', '', '', ''] }],
-      }
-    );
-    expect(out.cards).toEqual([
-      {
-        id: 'c1',
-        content: ['ephemeral', '일시적인', 'Cherry blossoms are ephemeral.', ''],
-      },
-    ]);
-  });
-
-  it('falls back to positional matching when the model omits or alters ids', () => {
-    const out = normalizeFilledCards(
-      {
-        cards: [{ id: 'wrong-id', content: ['ephemeral', '덧없는', 'Life is ephemeral.', ''] }],
-      },
-      {
-        fieldConfigs,
-        cards: [{ id: 'c1', content: ['ephemeral', '', '', ''] }],
-      }
-    );
-    expect(out.cards[0]).toEqual({
-      id: 'c1',
-      content: ['ephemeral', '덧없는', 'Life is ephemeral.', ''],
-    });
   });
 });

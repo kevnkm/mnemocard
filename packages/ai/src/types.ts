@@ -1,4 +1,4 @@
-import type { FieldConfig, MnemonicPayload } from '@mnemocard/core';
+import type { ColumnFillPlan, FieldConfig, MnemonicPayload } from '@mnemocard/core';
 
 export const HybridInferenceMode = {
   ONLY_ON_DEVICE: 'only_on_device',
@@ -47,6 +47,8 @@ export interface GenerateDeckInput {
   subject?: string;
   interests?: string[];
   fieldConfigs?: FieldConfig[];
+  /** Main terms of the deck's existing cards, so new cards don't repeat them. */
+  existingTerms?: string[];
 }
 
 export interface GeneratedCardDraft {
@@ -76,27 +78,43 @@ export interface EvaluateRecallOutput {
   memoryTip: string;
 }
 
-export interface FillCardInput {
-  id: string;
-  content: string[];
+/** A filled value from another card, shown to the model as a style sample. */
+export interface FillSample {
+  /** The sample card's main term, when the sample isn't from that column. */
+  term?: string;
+  value: string;
 }
 
-export interface FillDeckFieldsInput {
-  fieldConfigs: FieldConfig[];
-  cards: FillCardInput[];
+export interface FillFieldsCard {
+  id: string;
+  content: readonly string[];
+  /** Column indexes to write, in the order to write them. */
+  cells: readonly number[];
+}
+
+export interface FillFieldsInput {
+  fields: readonly FieldConfig[];
+  /** Column plans for the whole deck, so every request follows the same rules. */
+  columns: readonly ColumnFillPlan[];
+  cards: readonly FillFieldsCard[];
+  /** Filled values from other cards, by column index. */
+  samples?: Readonly<Record<number, readonly FillSample[]>>;
   deckTitle?: string;
   deckDescription?: string;
-  category?: string;
-  interests?: string[];
+  interests?: readonly string[];
+  /** Set when asking again for cells whose first values failed the checks. */
+  retry?: boolean;
 }
 
-export interface FilledCardOutput {
-  id: string;
-  content: string[];
+export interface FilledCell {
+  cardId: string;
+  field: number;
+  value: string;
 }
 
-export interface FillDeckFieldsOutput {
-  cards: FilledCardOutput[];
+export interface FillFieldsOutput {
+  /** Only cells that were asked for, at most one per card and column. */
+  cells: FilledCell[];
 }
 
 export interface HybridAIClient {
@@ -106,10 +124,10 @@ export interface HybridAIClient {
     input: GenerateDeckInput,
     options?: GenerateStreamHandlers
   ): Promise<HybridResult<GeneratedDeckOutput>>;
-  fillDeckFields(
-    input: FillDeckFieldsInput,
+  fillFields(
+    input: FillFieldsInput,
     options?: GenerateStreamHandlers
-  ): Promise<HybridResult<FillDeckFieldsOutput>>;
+  ): Promise<HybridResult<FillFieldsOutput>>;
   evaluateRecall(
     input: EvaluateRecallInput,
     options?: GenerateStreamHandlers

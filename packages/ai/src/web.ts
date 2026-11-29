@@ -16,21 +16,25 @@ import {
 } from 'firebase/app-check';
 import {
   buildEvaluateRecallPrompt,
-  buildFillFieldsPrompt,
   buildGenerateDeckPrompt,
   extractJsonObject,
-  normalizeFilledCards,
   normalizeGeneratedDeck,
   normalizeRecallOutput,
 } from './prompts';
+import {
+  buildFillCellsPrompt,
+  fillCellsLangs,
+  FILL_CELLS_JSON_SCHEMA,
+  normalizeFillCells,
+} from './fill-prompt';
 import { fieldOutputLangs, planInference, toLangCode, type InferencePlan } from './output-languages';
 import {
   HybridInferenceMode,
   HybridInferenceSource,
   type EvaluateRecallInput,
   type EvaluateRecallOutput,
-  type FillDeckFieldsInput,
-  type FillDeckFieldsOutput,
+  type FillFieldsInput,
+  type FillFieldsOutput,
   type GenerateDeckInput,
   type GeneratedDeckOutput,
   type GenerateStreamHandlers,
@@ -111,34 +115,14 @@ const RECALL_FIREBASE_SCHEMA = Schema.object({
   },
 });
 
-const FILL_DECK_JSON_SCHEMA = {
-  type: 'object',
+const FILL_CELLS_FIREBASE_SCHEMA = Schema.object({
   properties: {
-    cards: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          content: {
-            type: 'array',
-            items: { type: 'string' },
-          },
-        },
-        required: ['id', 'content'],
-      },
-    },
-  },
-  required: ['cards'],
-} as const;
-
-const FILL_DECK_FIREBASE_SCHEMA = Schema.object({
-  properties: {
-    cards: Schema.array({
+    cells: Schema.array({
       items: Schema.object({
         properties: {
-          id: Schema.string(),
-          content: Schema.array({ items: Schema.string() }),
+          card: Schema.integer(),
+          field: Schema.integer(),
+          value: Schema.string(),
         },
       }),
     }),
@@ -315,23 +299,19 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
       };
     },
 
-    async fillDeckFields(
-      input: FillDeckFieldsInput,
+    async fillFields(
+      input: FillFieldsInput,
       options?: GenerateStreamHandlers
-    ): Promise<HybridResult<FillDeckFieldsOutput>> {
-      const prompt = buildFillFieldsPrompt(input);
-      const { parsed, telemetry } = await runStructuredPrompt<Partial<FillDeckFieldsOutput>>(
-        prompt,
-        // The reply repeats the filled cells too, so every field's language is output.
-        fieldOutputLangs(input.fieldConfigs),
-        FILL_DECK_JSON_SCHEMA,
-        FILL_DECK_FIREBASE_SCHEMA,
+    ): Promise<HybridResult<FillFieldsOutput>> {
+      const { parsed, telemetry } = await runStructuredPrompt<unknown>(
+        buildFillCellsPrompt(input),
+        fillCellsLangs(input),
+        FILL_CELLS_JSON_SCHEMA,
+        FILL_CELLS_FIREBASE_SCHEMA,
+        // Filling cells needs little reasoning, so it thinks less than deck generation.
         { thinkingLevel: 'low', ...options }
       );
-      return {
-        data: normalizeFilledCards(parsed, input),
-        telemetry,
-      };
+      return { data: normalizeFillCells(parsed, input), telemetry };
     },
 
     async evaluateRecall(

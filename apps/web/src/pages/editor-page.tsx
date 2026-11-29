@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Plus, Sparkles, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Plus, Sparkles, X } from 'lucide-react';
 import {
   DndContext,
   KeyboardSensor,
@@ -22,13 +22,13 @@ import {
   disambiguateFieldNames,
   effectiveFieldLang,
   fieldLangOptions,
-  fieldLanguage,
   fieldTypeForLabel,
-  findFieldLanguageWarnings,
+  findMainTermIndex,
   isFieldLangConfigurable,
   isOwnedDeck,
   langForNewField,
   normalizeFieldLangs,
+  planColumns,
   relabelField,
   toFieldLabelId,
   DECK_THEME_COLORS,
@@ -37,7 +37,9 @@ import {
   type StudyDeck,
 } from '@mnemocard/core';
 
+import { AgentThinkingText } from '@/components/agent-thinking-text';
 import { DeckAppearance } from '@/components/deck-appearance';
+import { FillPanel, FillResultBar, FillWarnings } from '@/components/deck-fill';
 import { Footer } from '@/components/footer';
 import { SortableItem } from '@/components/sortable-item';
 import { SubjectDropdown } from '@/components/subject-dropdown';
@@ -46,7 +48,9 @@ import { FieldLangPicker } from '@/components/field-lang-picker';
 import { Navbar } from '@/components/navbar';
 import { fieldLabel, useI18n } from '@/i18n';
 import { getHybridAIClient, isFirebaseConfigured } from '@/lib/firebase';
+import { useColumnIssues } from '@/lib/column-issues';
 import { saveWebDeck, signInWithGoogle, useWebStore } from '@/lib/local-store';
+import { useDeckFill } from '@/lib/use-deck-fill';
 
 interface DraftCard {
   id: string;
@@ -59,18 +63,6 @@ const DEFAULT_FIELDS: FieldConfig[] = [
 ];
 
 const MNEMONIC_LABELS: ReadonlySet<string> = new Set(['mnemonics', 'story', 'acronym', 'analogy']);
-const FILL_BATCH_SIZE = 5;
-
-function cardNeedsFill(card: DraftCard, configs: readonly FieldConfig[]): boolean {
-  let hasContent = false;
-  let hasEmptyText = false;
-  for (let i = 0; i < configs.length; i += 1) {
-    if (configs[i]!.type !== 'text') continue;
-    if ((card.content[i] ?? '').trim().length > 0) hasContent = true;
-    else hasEmptyText = true;
-  }
-  return hasContent && hasEmptyText;
-}
 
 function formatMnemonicPayload(mnemonic?: MnemonicPayload): string {
   if (!mnemonic) return '';
@@ -86,36 +78,6 @@ function formatMnemonicPayload(mnemonic?: MnemonicPayload): string {
     case 'formula':
       return `${mnemonic.formula} — ${mnemonic.explanation}`;
   }
-}
-
-const AGENT_SPINNER_FRAMES = ['·', '✢', '✳', '✶', '✻', '✽'] as const;
-
-function AgentThinkingText({
-  text,
-  onPrimary = false,
-}: {
-  text: string;
-  onPrimary?: boolean;
-}) {
-  const [frame, setFrame] = useState(0);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setFrame((f) => (f + 1) % AGENT_SPINNER_FRAMES.length);
-    }, 140);
-    return () => window.clearInterval(id);
-  }, []);
-
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span aria-hidden="true" className="inline-block w-3 text-center font-mono text-xs leading-none">
-        {AGENT_SPINNER_FRAMES[frame]}
-      </span>
-      <span className={`ai-shimmer-text ${onPrimary ? 'ai-shimmer-text-on-primary' : ''}`}>
-        {text}
-      </span>
-    </span>
-  );
 }
 
 const newFieldId = () => `field-${Math.random().toString(36).slice(2, 8)}`;
@@ -158,22 +120,54 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const [aiTopic, setAiTopic] = useState('');
   const [cardCount, setCardCount] = useState(5);
   const [aiBusy, setAiBusy] = useState(false);
-  const [fillProgress, setFillProgress] = useState<{ done: number; total: number } | null>(null);
   const [thoughtSummary, setThoughtSummary] = useState('');
   const [finalResponse, setFinalResponse] = useState('');
   const [thoughtsExpanded, setThoughtsExpanded] = useState(true);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const fillableCards = useMemo(
-    () => cards.filter((c) => cardNeedsFill(c, fieldConfigs)),
-    [cards, fieldConfigs]
+  const fill = useDeckFill(setCards, fieldIds);
+  const anyAIBusy = aiBusy || fill.busy;
+  const deckHasText = cards.some((c) => c.content.some((v) => v.trim()));
+
+  // Display names; repeated labels carry their language ("Definition (KO)").
+  const fieldNames = useMemo(
+    () => disambiguateFieldNames(fieldConfigs.map((cfg) => fieldLabel(t, cfg.label)), fieldConfigs),
+    [fieldConfigs, t]
   );
-  const langWarnings = useMemo(() => findFieldLanguageWarnings(fieldConfigs), [fieldConfigs]);
-  const anyAIBusy = aiBusy || fillProgress !== null;
+  const fillColumns = useMemo(() => planColumns(fieldConfigs, cards), [fieldConfigs, cards]);
+  const columnIssues = useColumnIssues(fieldConfigs, fillColumns, fieldNames);
+  const blockedMessages = new Map(columnIssues.blocked.map((issue) => [issue.index, issue.message]));
+
+  const setFieldLang = (index: number, lang: string) =>
+    setFieldConfigs((prev) => prev.map((f, i) => (i === index ? { ...f, lang } : f)));
+
+  const handleFill = async (rewrite: number[]) => {
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      await fill.run(
+        getHybridAIClient(),
+        {
+          fields: fieldConfigs,
+          cards,
+          rewrite,
+          deckTitle: title,
+          deckDescription: description,
+          interests: preferences.interests,
+        },
+        fieldIds
+      );
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : t('editor.err_fill'));
+    }
+  };
 
   const handleGenerate = async () => {
     const topic = aiTopic.trim() || title.trim();
+    const mainTerm = findMainTermIndex(fieldConfigs);
+    const termColumn = mainTerm !== -1 ? mainTerm : fieldConfigs.findIndex((f) => f.type === 'text');
+    const existingTerms = cards.map((c) => c.content[termColumn] ?? '').filter((v) => v.trim());
     if (!topic) {
       setAiError(t('editor.err_topic'));
       return;
@@ -182,6 +176,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     setAiBusy(true);
     setAiError(null);
     setAiNotice(null);
+    fill.dismiss();
     setThoughtSummary('');
     setFinalResponse('');
     setThoughtsExpanded(true);
@@ -194,6 +189,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
           category,
           interests: preferences.interests,
           fieldConfigs,
+          existingTerms,
         },
         {
           onThought: (summary) => {
@@ -218,17 +214,17 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       }
 
       // Fill the deck's own fields in order; an empty memory-aid field falls back to the card's mnemonic.
-      setCards(
-        draft.cards.map((c, idx) => {
-          const mnemonic = formatMnemonicPayload(c.mnemonic);
-          return {
-            id: `draft-ai-${Date.now()}-${idx}`,
-            content: fieldConfigs.map(
-              (cfg, i) => c.content[i] || (MNEMONIC_LABELS.has(toFieldLabelId(cfg.label) ?? '') ? mnemonic : '')
-            ),
-          };
-        })
-      );
+      const generated = draft.cards.map((c, idx) => {
+        const mnemonic = formatMnemonicPayload(c.mnemonic);
+        return {
+          id: `draft-ai-${Date.now()}-${idx}`,
+          content: fieldConfigs.map(
+            (cfg, i) => c.content[i] || (MNEMONIC_LABELS.has(toFieldLabelId(cfg.label) ?? '') ? mnemonic : '')
+          ),
+        };
+      });
+      // New cards go after the deck's own, replacing only blank rows.
+      setCards((prev) => [...prev.filter((c) => c.content.some((v) => v.trim())), ...generated]);
 
       setGenOpen(false);
       setAiNotice(t('editor.generated', { count: draft.cards.length }));
@@ -236,64 +232,6 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       setAiError(err instanceof Error ? err.message : t('editor.err_generate'));
     } finally {
       setAiBusy(false);
-    }
-  };
-
-  const handleFillEmptyDeck = async () => {
-    const targets = cards.filter((c) => cardNeedsFill(c, fieldConfigs));
-    if (targets.length === 0) return;
-
-    setAiError(null);
-    setAiNotice(null);
-    setFillProgress({ done: 0, total: targets.length });
-
-    let totalFilledCells = 0;
-    let totalFilledCards = 0;
-
-    try {
-      for (let offset = 0; offset < targets.length; offset += FILL_BATCH_SIZE) {
-        const batch = targets.slice(offset, offset + FILL_BATCH_SIZE);
-        const result = await getHybridAIClient().fillDeckFields({
-          fieldConfigs,
-          cards: batch.map((c) => ({ id: c.id, content: c.content })),
-          deckTitle: title,
-          deckDescription: description,
-          category,
-          interests: preferences.interests,
-        });
-
-        const filledById = new Map(result.data.cards.map((c) => [c.id, c.content]));
-        for (const orig of batch) {
-          const updated = filledById.get(orig.id);
-          if (!updated) continue;
-          let addedHere = 0;
-          for (let i = 0; i < fieldConfigs.length; i += 1) {
-            if (!(orig.content[i] ?? '').trim() && (updated[i] ?? '').trim()) {
-              addedHere += 1;
-            }
-          }
-          if (addedHere > 0) {
-            totalFilledCells += addedHere;
-            totalFilledCards += 1;
-          }
-        }
-
-        setCards((prev) =>
-          prev.map((c) => {
-            const updated = filledById.get(c.id);
-            return updated ? { ...c, content: updated } : c;
-          })
-        );
-        setFillProgress({ done: Math.min(offset + batch.length, targets.length), total: targets.length });
-      }
-
-      setAiNotice(
-        t('editor.filled_deck', { fields: totalFilledCells, cards: totalFilledCards })
-      );
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : t('editor.err_fill'));
-    } finally {
-      setFillProgress(null);
     }
   };
 
@@ -425,31 +363,6 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
             {t('editor.cards_heading', { count: cards.length })}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
-            {(fillableCards.length > 0 || fillProgress !== null) && (
-              <button
-                type="button"
-                disabled={anyAIBusy}
-                onClick={() => void handleFillEmptyDeck()}
-                className="h-8 px-3 rounded-md border border-border text-xs font-medium flex items-center gap-1.5 hover:bg-muted cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-              >
-                {fillProgress ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>
-                      {t('editor.filling_progress', {
-                        done: fillProgress.done,
-                        total: fillProgress.total,
-                      })}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="w-3.5 h-3.5" />
-                    <span>{t('editor.fill_empty', { count: fillableCards.length })}</span>
-                  </>
-                )}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setGenOpen((o) => !o)}
@@ -464,6 +377,23 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 
         {genOpen && (
           <div className="rounded-lg border border-border p-3 space-y-3">
+            <FillPanel
+              fields={fieldConfigs}
+              fieldIds={fieldIds}
+              names={fieldNames}
+              cards={cards}
+              issues={columnIssues}
+              busy={fill.busy}
+              disabled={aiBusy}
+              progress={fill.progress}
+              onFill={(rewrite) => void handleFill(rewrite)}
+              onCancel={fill.cancel}
+              onFixLang={setFieldLang}
+            />
+
+            <div className="border-t border-border" />
+
+            <div className="text-sm font-medium">{t('editor.add_from_topic')}</div>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
@@ -498,12 +428,16 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                 type="button"
                 disabled={anyAIBusy}
                 onClick={() => void handleGenerate()}
-                className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-90 disabled:cursor-wait"
+                className={`h-9 px-4 rounded-md text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-90 disabled:cursor-wait ${
+                  deckHasText || fill.busy
+                    ? 'border border-border hover:bg-muted'
+                    : 'bg-primary text-primary-foreground'
+                }`}
               >
                 {aiBusy ? (
                   <AgentThinkingText
                     text={finalResponse ? t('editor.generating_cards') : t('editor.thinking')}
-                    onPrimary
+                    onPrimary={!deckHasText}
                   />
                 ) : (
                   <span>{t('editor.generate')}</span>
@@ -547,43 +481,14 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
           </div>
         )}
 
+        {fill.result && (
+          <FillResultBar result={fill.result} canUndo={fill.canUndo} onUndo={fill.undo} onDismiss={fill.dismiss} />
+        )}
         {aiError && (
           <div className="text-xs font-semibold text-red-600 dark:text-red-400">{aiError}</div>
         )}
 
-        {langWarnings.length > 0 && (
-          <div className="space-y-1.5">
-            {langWarnings.map((w) => (
-              <div
-                key={`${w.fieldIndex}-${w.currentLang}-${w.expectedLang}`}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {t('editor.lang_mismatch', {
-                      field: fieldLabel(t, w.fieldLabel),
-                      fieldLang: fieldLanguage(w.currentLang).name,
-                      subject: fieldLabel(t, w.subjectLabel),
-                      subjectLang: fieldLanguage(w.expectedLang).name,
-                    })}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFieldConfigs((prev) =>
-                      prev.map((f, i) => (i === w.fieldIndex ? { ...f, lang: w.expectedLang } : f))
-                    )
-                  }
-                  className="px-2 py-0.5 rounded border border-current font-medium hover:bg-amber-500/10 cursor-pointer shrink-0"
-                >
-                  {t('editor.lang_mismatch_fix', { lang: fieldLanguage(w.expectedLang).name })}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <FillWarnings issues={columnIssues.blocked} onFixLang={setFieldLang} />
 
         <div className="overflow-x-auto -mx-1 px-1">
           <div className="min-w-fit">
@@ -617,13 +522,16 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                               }
                             />
                           </div>
+                          {blockedMessages.has(idx) && (
+                            <span title={blockedMessages.get(idx)} className="shrink-0 text-amber-600 dark:text-amber-400">
+                              <AlertTriangle aria-label={blockedMessages.get(idx)} className="w-3.5 h-3.5" />
+                            </span>
+                          )}
                           {isFieldLangConfigurable(cfg) && (
                             <FieldLangPicker
                               value={effectiveFieldLang(cfg)!}
                               options={fieldLangOptions(cfg)}
-                              onChange={(lang) =>
-                                setFieldConfigs((prev) => prev.map((f, i) => (i === idx ? { ...f, lang } : f)))
-                              }
+                              onChange={(lang) => setFieldLang(idx, lang)}
                             />
                           )}
                           {fieldConfigs.length > 2 && (
@@ -676,11 +584,14 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                     {(handle) => (
                       <>
                         {handle}
-                        {fieldConfigs.map((cfg, fieldIdx) => (
+                        {fieldConfigs.map((cfg, fieldIdx) => {
+                          const value = card.content[fieldIdx] ?? '';
+                          const byAI = fill.isAIFilled(card.id, fieldIds[fieldIdx]!, value);
+                          return (
                           <input
                             key={fieldIds[fieldIdx]}
                             type="text"
-                            value={card.content[fieldIdx] ?? ''}
+                            value={value}
                             onChange={(e) =>
                               setCards((prev) =>
                                 prev.map((c) =>
@@ -697,9 +608,13 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                             }
                             lang={effectiveFieldLang(cfg)}
                             placeholder={t('editor.enter_field', { label: fieldPlaceholderNames[fieldIdx] })}
-                            className="h-10 px-2 min-w-0 rounded-md bg-transparent hover:bg-muted/40 focus:bg-muted/60 outline-none text-sm"
+                            title={byAI ? t('editor.ai_filled') : undefined}
+                            className={`h-10 px-2 min-w-0 rounded-md focus:bg-muted/60 outline-none text-sm ${
+                              byAI ? 'bg-primary/10 hover:bg-primary/15' : 'bg-transparent hover:bg-muted/40'
+                            }`}
                           />
-                        ))}
+                          );
+                        })}
                         {cards.length > 1 ? (
                           <button
                             type="button"

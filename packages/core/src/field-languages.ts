@@ -1,3 +1,4 @@
+import { fieldKind, findMainTermIndex } from './field-kinds';
 import { fieldTypeForLabel, toFieldLabelId, type FieldConfig, type FieldLabelId } from './types';
 
 export interface FieldLanguage {
@@ -66,49 +67,6 @@ const LABEL_LANGS: Partial<Record<FieldLabelId, readonly string[]>> = {
   romaji: ['ja'],
   pinyin: ['zh-Hans', 'zh-Hant'],
 };
-
-/** Labels whose content naturally shares the subject (term) field's language. */
-const SUBJECT_BOUND_LABELS: ReadonlySet<FieldLabelId> = new Set([
-  'example',
-  'pronunciation',
-  'reading',
-  'conjugation',
-  'synonym',
-  'antonym',
-]);
-
-/** Labels whose content naturally shares the target (definition/explanation) field's language. */
-const TARGET_BOUND_LABELS: ReadonlySet<FieldLabelId> = new Set([
-  'definition',
-  'translation',
-  'answer',
-  'note',
-  'hint',
-  'mnemonics',
-  'story',
-  'acronym',
-  'analogy',
-  'key_takeaway',
-  'etymology',
-  'grammar',
-  'context',
-  'rule',
-  'law',
-  'timeline',
-]);
-
-const SUBJECT_FALLBACK_LABELS: ReadonlySet<FieldLabelId> = new Set([
-  'term',
-  'character',
-  'kanji',
-  'question',
-]);
-
-const TARGET_FALLBACK_LABELS: ReadonlySet<FieldLabelId> = new Set([
-  'definition',
-  'translation',
-  'answer',
-]);
 
 /**
  * Canonical code for a stored lang: "en-US" -> "en", "zh-TW" -> "zh-Hant",
@@ -190,44 +148,51 @@ export function normalizeFieldLangs(fields: readonly FieldConfig[]): FieldConfig
   });
 }
 
-function findSubjectField(fields: readonly FieldConfig[]): FieldConfig | undefined {
-  return (
-    fields.find((f) => f.role === 'subject') ??
-    fields.find((f) => {
-      const id = toFieldLabelId(f.label);
-      return id !== null && SUBJECT_FALLBACK_LABELS.has(id);
-    })
-  );
-}
+/**
+ * The language a column labeled `label` should start in, given the deck's other
+ * columns; undefined when they don't decide it.
+ * - example, synonym, antonym, conjugation, pronunciation: the main term's
+ *   language, since they use the word itself. A reading follows the kanji column
+ *   when there is one.
+ * - definition, question, answer, translation and notes: the language the deck
+ *   explains in, i.e. its first definition, question, answer or translation column.
+ * A language that would repeat a column with the same label, or make a
+ * translation into the term's own language, is skipped.
+ */
+function alignedLang(others: readonly FieldConfig[], label: string): string | undefined {
+  const id = toFieldLabelId(label);
+  if (!id || labelRule(label)) return undefined;
+  const kind = fieldKind({ label, type: fieldTypeForLabel(label) ?? 'text' });
+  const main = findMainTermIndex(others);
+  const langOf = (i: number) => (i === -1 ? undefined : effectiveFieldLang(others[i]!));
+  const mainLang = langOf(main);
 
-function findTargetField(fields: readonly FieldConfig[]): FieldConfig | undefined {
-  return (
-    fields.find((f) => f.role === 'target') ??
-    fields.find((f) => {
-      const id = toFieldLabelId(f.label);
-      return id !== null && TARGET_FALLBACK_LABELS.has(id);
-    })
-  );
+  let lang: string | undefined;
+  if (id === 'reading' && others.some((f) => toFieldLabelId(f.label) === 'kanji')) {
+    lang = 'ja';
+  } else if (kind === 'lexical' || kind === 'phonetic') {
+    lang = mainLang;
+  } else if (kind === 'meaning' || kind === 'explanation' || id === 'translation') {
+    lang = langOf(
+      others.findIndex(
+        (f, i) => i !== main && f.type === 'text' && (fieldKind(f) === 'meaning' || toFieldLabelId(f.label) === 'translation')
+      )
+    );
+    if (id === 'translation' && lang === mainLang) lang = undefined;
+  }
+  const repeats = others.some((f) => toFieldLabelId(f.label) === id && effectiveFieldLang(f) === lang);
+  return repeats ? undefined : lang;
 }
 
 /**
- * Language for a field being added after `fields`.
- * - Subject-bound labels (`example`, `synonym`, `pronunciation`, etc.) follow the subject field.
- * - Target/explanation labels (`mnemonics`, `note`, etc.) follow the target field.
- * - Otherwise follows the last freely configurable field.
+ * Language for a field being added after `fields`, labeled `label` if known: the
+ * language its label calls for (see `alignedLang`), else the last freely
+ * configurable field's, so a deck that's all Korean keeps adding Korean fields.
+ * Fields whose label dictates the language (kanji) don't count.
  */
 export function langForNewField(fields: readonly FieldConfig[], label?: string): string {
-  const id = label ? toFieldLabelId(label) : null;
-  if (id && SUBJECT_BOUND_LABELS.has(id)) {
-    const subject = findSubjectField(fields);
-    const subjectLang = subject ? effectiveFieldLang(subject) : undefined;
-    if (subjectLang) return subjectLang;
-  }
-  if (id && TARGET_BOUND_LABELS.has(id)) {
-    const target = findTargetField(fields);
-    const targetLang = target ? effectiveFieldLang(target) : undefined;
-    if (targetLang) return targetLang;
-  }
+  const aligned = label === undefined ? undefined : alignedLang(fields, label);
+  if (aligned !== undefined) return aligned;
   for (let i = fields.length - 1; i >= 0; i--) {
     const f = fields[i]!;
     if (fieldHasLanguage(f) && !labelRule(f.label)) return normalizeLang(f.lang);
@@ -237,70 +202,18 @@ export function langForNewField(fields: readonly FieldConfig[], label?: string):
 
 /**
  * Field `index` with a new label: its type follows the label, and its language
- * follows the label's rule (kanji -> ja), or aligns with the deck's subject/target
- * language for subject-bound (`example`, `synonym`, etc.) and target-bound labels.
+ * follows the label's rule (kanji -> ja) or the other columns (an example takes
+ * the term's language). Leaving a rule-bound label for a free one takes the
+ * deck's language again instead of keeping e.g. Japanese.
  */
 export function relabelField(fields: readonly FieldConfig[], index: number, label: string): FieldConfig {
   const field = fields[index]!;
   const type = fieldTypeForLabel(label) ?? 'text';
-  const otherFields = fields.filter((_, i) => i !== index);
-  const id = toFieldLabelId(label);
+  const others = fields.filter((_, i) => i !== index);
   const leavingRule = !!labelRule(field.label) && !labelRule(label);
-
-  let lang = field.lang;
-  if (!labelRule(label)) {
-    if (id && SUBJECT_BOUND_LABELS.has(id)) {
-      const subject = findSubjectField(otherFields);
-      const subjectLang = subject ? effectiveFieldLang(subject) : undefined;
-      if (subjectLang) lang = subjectLang;
-    } else if (id && TARGET_BOUND_LABELS.has(id)) {
-      const target = findTargetField(otherFields);
-      const targetLang = target ? effectiveFieldLang(target) : undefined;
-      if (targetLang) lang = targetLang;
-    } else if (leavingRule) {
-      lang = langForNewField(otherFields);
-    }
-  }
-
+  const lang = alignedLang(others, label) ?? (leavingRule ? langForNewField(others) : field.lang);
   const next = { ...field, label, type, lang };
   return { ...next, lang: effectiveFieldLang(next) ?? lang };
-}
-
-export interface FieldLanguageWarning {
-  fieldIndex: number;
-  fieldLabel: string;
-  currentLang: string;
-  expectedLang: string;
-  subjectLabel: string;
-}
-
-/**
- * Detects subject-bound fields (such as `example`, `synonym`, `pronunciation`)
- * whose configured language doesn't match the deck's subject field.
- */
-export function findFieldLanguageWarnings(fields: readonly FieldConfig[]): FieldLanguageWarning[] {
-  const subject = findSubjectField(fields);
-  if (!subject) return [];
-  const subjectLang = effectiveFieldLang(subject);
-  if (!subjectLang) return [];
-
-  const warnings: FieldLanguageWarning[] = [];
-  fields.forEach((f, idx) => {
-    if (f === subject) return;
-    const id = toFieldLabelId(f.label);
-    if (!id || !SUBJECT_BOUND_LABELS.has(id)) return;
-    const currentLang = effectiveFieldLang(f);
-    if (currentLang && currentLang !== subjectLang) {
-      warnings.push({
-        fieldIndex: idx,
-        fieldLabel: f.label,
-        currentLang,
-        expectedLang: subjectLang,
-        subjectLabel: subject.label,
-      });
-    }
-  });
-  return warnings;
 }
 
 /**
