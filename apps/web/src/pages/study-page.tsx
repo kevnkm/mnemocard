@@ -4,10 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   ArrowLeft,
   ArrowLeftRight,
-  BookOpen,
-  RotateCcw,
   Shuffle,
-  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -266,9 +263,6 @@ function CardsView({
               animate={{ opacity: 1, scale: 1 }}
               className="bubbly-card max-w-lg w-full p-6 sm:p-10 text-center text-balance space-y-8"
             >
-              <div className="w-20 h-20 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center mx-auto ">
-                <Trophy className="w-10 h-10" />
-              </div>
               <div>
                 <h2 className="text-3xl font-semibold">{t('common.session_complete')}</h2>
                 <p className="text-muted-foreground mt-1">
@@ -297,13 +291,13 @@ function CardsView({
                   onClick={handleRestart}
                   className="flex-1 h-12 rounded-lg bg-primary text-white font-semibold flex items-center justify-center gap-2 cursor-pointer "
                 >
-                  <RotateCcw className="w-4 h-4" /> {t('common.study_again')}
+                  {t('common.study_again')}
                 </button>
                 <Link
                   to={`/deck/${deck.id}`}
                   className="flex-1 h-12 rounded-lg bg-muted text-foreground font-semibold flex items-center justify-center gap-2"
                 >
-                  <BookOpen className="w-4 h-4" /> {t('common.back_to_deck')}
+                  {t('common.back_to_deck')}
                 </Link>
               </div>
             </motion.div>

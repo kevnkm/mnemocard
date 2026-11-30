@@ -132,7 +132,7 @@ private struct CardTile: View {
         MathText(text: card.mnemonic, style: .footnote, secondary: true)
       }
       if let personal {
-        Label(personal, systemImage: "sparkles")
+        Text(personal)
           .font(.footnote)
           .foregroundStyle(.primary)
           .padding(10)
@@ -153,7 +153,7 @@ private struct CardTile: View {
             if isGenerating {
               ProgressView().controlSize(.small)
             } else {
-              Label(personal == nil ? "Make my mnemonic" : "New mnemonic", systemImage: "sparkles")
+              Text(personal == nil ? "Make my mnemonic" : "New mnemonic")
             }
           }
           .disabled(isGenerating)

@@ -3,11 +3,9 @@ import { motion } from 'framer-motion';
 import {
   History,
   Play,
-  Volume2,
 } from 'lucide-react';
 
 import { MathText } from '@/components/math-text';
-import { canSpeakField } from '@/lib/speech';
 import { fieldLabel, ratingLabel, useI18n } from '@/i18n';
 import {
   Rating,
@@ -33,8 +31,6 @@ interface ReelCardProps {
   isViewingHistory: boolean;
   reasonTag?: string | null;
   isAutoSkim?: boolean;
-  /** Shown top-right when provided. */
-  cardPositionLabel?: string;
   /** Shows the deck icon/title footer (useful when cards from many decks are mixed). */
   showDeckInfo?: boolean;
   intervalLabels?: Record<Rating, string>;
@@ -75,7 +71,6 @@ export function ReelCard({
   isViewingHistory,
   reasonTag,
   isAutoSkim = false,
-  cardPositionLabel,
   showDeckInfo = false,
   intervalLabels,
   onVerticalDragMove,
@@ -279,12 +274,6 @@ export function ReelCard({
             })}
           </div>
         )}
-
-        {cardPositionLabel && (
-          <div className="text-[11px] font-semibold text-muted-foreground/60 tabular-nums shrink-0">
-            {cardPositionLabel}
-          </div>
-        )}
       </div>
 
       {isViewingHistory && (
@@ -350,20 +339,6 @@ export function ReelCard({
                 </h2>
               )}
 
-              {face.mediaKind === 'text' && canSpeakField(face, faces) && (
-                <button
-                  type="button"
-                  data-no-drag="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSpeakFace(face);
-                  }}
-                  className="mt-5 w-10 h-10 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
-                  aria-label={t('common.speak')}
-                >
-                  <Volume2 className="w-4 h-4" />
-                </button>
-              )}
             </div>
           ))}
         </div>

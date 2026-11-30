@@ -114,8 +114,6 @@ fun CreateScreen(draft: CreateViewModel, onGenerate: () -> Unit, onSaved: () -> 
             }
             item(key = "generate") {
                 FilledTonalButton(onClick = onGenerate, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(painterResource(R.drawable.ic_sparkles), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
                     Text("Generate with AI")
                 }
             }

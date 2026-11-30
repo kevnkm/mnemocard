@@ -303,7 +303,7 @@ struct TestView: View {
       VStack(spacing: 10) {
         if !revealed && !busy {
           Toggle(isOn: $aiGrading) {
-            Label("AI semantic grading", systemImage: "sparkles")
+            Text("AI semantic grading")
               .font(.footnote.weight(.semibold))
               .foregroundStyle(.secondary)
           }

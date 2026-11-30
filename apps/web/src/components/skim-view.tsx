@@ -8,9 +8,7 @@ import {
   ChevronUp,
   PanelRight,
   Play,
-  RotateCcw,
   Shuffle,
-  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -598,9 +596,6 @@ export function SkimView({
       <main ref={mainRef} className="flex-1 flex items-center justify-center p-4 sm:p-6">
         {isFinished || !currentCard || !webReelCard ? (
           <div className="bubbly-card max-w-md w-full text-center text-balance space-y-6 p-6 sm:p-10">
-            <div className="w-20 h-20 mx-auto rounded-xl text-muted-foreground bg-muted flex items-center justify-center">
-              <Trophy className="w-10 h-10" />
-            </div>
             <h2 className="text-3xl font-semibold">{t('common.session_complete')}</h2>
             <div className="grid grid-cols-2 gap-3">
               <div className="p-4 rounded-lg bg-muted/60">
@@ -621,7 +616,7 @@ export function SkimView({
               onClick={() => resetDeck(isShuffled, shuffleSeed)}
               className="w-full h-12 rounded-lg bg-primary text-white font-semibold flex items-center justify-center gap-2 cursor-pointer "
             >
-              <RotateCcw className="w-4 h-4" /> {t('common.study_again')}
+              {t('common.study_again')}
             </button>
           </div>
         ) : (

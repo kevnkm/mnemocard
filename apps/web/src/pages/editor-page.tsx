@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, ChevronDown, ChevronRight, Plus, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
 import {
   DndContext,
   KeyboardSensor,
@@ -442,7 +442,6 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
               aria-expanded={genOpen}
               className="h-8 px-3 rounded-md border border-border text-xs font-medium flex items-center gap-1.5 hover:bg-muted cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5" />
               {t('editor.generate')}
             </button>
           </div>

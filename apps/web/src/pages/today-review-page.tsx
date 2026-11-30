@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Volume2,
@@ -270,9 +269,6 @@ export default function TodayReviewPage() {
       <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
         {isDone || !currentItem || !webCard ? (
           <div className="bubbly-card max-w-md w-full text-center text-balance space-y-5 p-6 sm:p-10">
-            <div className="w-20 h-20 mx-auto rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
-              <CheckCircle2 className="w-10 h-10" />
-            </div>
             <h2 className="text-3xl font-semibold">{t('review.complete')}</h2>
             <Link
               to="/"
@@ -307,7 +303,6 @@ export default function TodayReviewPage() {
                     pullRating={pullRating}
                     isViewingHistory={isViewingHistory}
                     reasonTag={currentItem.reason === 'new' ? 'New' : 'Due'}
-                    cardPositionLabel={`${completedCount + 1} / ${initialQueue.length}`}
                     showDeckInfo
                     intervalLabels={intervalLabels}
                     onVerticalDragMove={handleVerticalDragMove}

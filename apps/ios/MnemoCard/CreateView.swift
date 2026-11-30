@@ -27,7 +27,7 @@ struct CreateView: View {
             Button {
               showingGenerator = true
             } label: {
-              Label("Generate with AI", systemImage: "sparkles")
+              Text("Generate with AI")
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
             }

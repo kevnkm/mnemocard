@@ -6,10 +6,7 @@ import {
   ListChecks,
   Loader2,
   PencilLine,
-  RotateCcw,
   Shuffle,
-  Sparkles,
-  Target,
   ToggleLeft,
   Volume2,
   X,
@@ -350,10 +347,7 @@ export default function TestPage() {
 
                   {types.includes('written') && showAnswerImmediately && (
                     <label className="rounded-lg border border-border p-4 flex items-center justify-between gap-4 cursor-pointer">
-                      <span className="font-semibold text-sm flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>{t('test.ai_grade_toggle')}</span>
-                      </span>
+                      <span className="font-semibold text-sm">{t('test.ai_grade_toggle')}</span>
                       <input
                         type="checkbox"
                         checked={useAIGrading}
@@ -491,8 +485,7 @@ export default function TestPage() {
                         type="submit"
                         className="w-full h-11 rounded-lg bg-muted text-foreground font-semibold text-sm cursor-pointer inline-flex items-center justify-center gap-2"
                       >
-                        {useAIGrading && <Sparkles className="w-4 h-4" />}
-                        <span>{t('test.check_answer')}</span>
+                        {t('test.check_answer')}
                       </button>
                     )}
                   </form>
@@ -765,7 +758,7 @@ export default function TestPage() {
                   onClick={() => setPhase('setup')}
                   className="flex-1 h-12 rounded-md bg-primary text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <RotateCcw className="w-4 h-4" /> {t('test.retake')}
+                  {t('test.retake')}
                 </button>
                 {missedCardIds.length > 0 && (
                   <button
@@ -781,7 +774,7 @@ export default function TestPage() {
                     }}
                     className="flex-1 h-12 rounded-md bg-muted font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <Target className="w-4 h-4" /> {t('test.retake_missed', { count: missedCardIds.length })}
+                    {t('test.retake_missed', { count: missedCardIds.length })}
                   </button>
                 )}
               </div>
