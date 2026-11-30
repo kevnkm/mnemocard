@@ -45,6 +45,7 @@ export function DeckCardList({ deck }: { deck: Pick<StudyDeck, 'cards' | 'fieldC
     estimateSize: () => ESTIMATED_ROW_HEIGHT,
     overscan: 8,
     scrollMargin,
+    initialOffset: 0,
     getItemKey: (index) => deck.cards[index]!.id,
   });
 

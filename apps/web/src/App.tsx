@@ -83,7 +83,6 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <ScrollToTop />
         <PageTitle />
         <Suspense fallback={null}>
           <Routes>
@@ -105,6 +104,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        <ScrollToTop />
       </BrowserRouter>
     </QueryClientProvider>
   );
