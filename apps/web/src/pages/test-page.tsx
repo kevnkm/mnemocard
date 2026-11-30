@@ -21,7 +21,7 @@ import {
   type TestQuestion,
   type TestQuestionType,
 } from '@mnemocard/core';
-import { type EvaluateRecallOutput, type HybridResult } from '@mnemocard/ai';
+import { HybridInferenceSource, type EvaluateRecallOutput, type HybridResult } from '@mnemocard/ai';
 
 import { Navbar } from '@/components/navbar';
 import { useI18n } from '@/i18n';
@@ -31,6 +31,32 @@ import { speakField, speakWebText } from '@/lib/speech';
 
 const ALL_TYPES: TestQuestionType[] = ['multiple_choice', 'written', 'true_false', 'matching'];
 const PAIR_COLORS = ['#3B82F6', '#A855F7', '#22C55E', '#F97316', '#EC4899'];
+const DAILY_CLOUD_AI_GRADE_LIMIT = 30;
+const AI_GRADE_QUOTA_KEY = 'mnemocard:ai-grade-quota:v1';
+
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function readDailyCloudAIGradeCount(): number {
+  try {
+    const raw = localStorage.getItem(AI_GRADE_QUOTA_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { date?: string; count?: number };
+    return parsed.date === todayKey() && typeof parsed.count === 'number' ? parsed.count : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function incrementDailyCloudAIGradeCount(): void {
+  try {
+    const count = readDailyCloudAIGradeCount() + 1;
+    localStorage.setItem(AI_GRADE_QUOTA_KEY, JSON.stringify({ date: todayKey(), count }));
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
 
 const TYPE_META: Record<
   TestQuestionType,
@@ -154,6 +180,14 @@ export default function TestPage() {
     const trimmed = answerText.trim();
     if (!useAIGrading || !trimmed) return;
 
+    if (readDailyCloudAIGradeCount() >= DAILY_CLOUD_AI_GRADE_LIMIT) {
+      setAiEvalErrors((prev) => ({
+        ...prev,
+        [q.id]: t('test.ai_grade_limit', { limit: DAILY_CLOUD_AI_GRADE_LIMIT }),
+      }));
+      return;
+    }
+
     setAiEvalBusyId(q.id);
     setAiEvalErrors((prev) => {
       const next = { ...prev };
@@ -165,9 +199,12 @@ export default function TestPage() {
       const result = await getHybridAIClient().evaluateRecall({
         term: q.prompt,
         expectedDefinition: q.answer,
-        userAnswer: trimmed,
+        userAnswer: trimmed.slice(0, 1000),
         language: locale,
       });
+      if (result.telemetry.inferenceSource === HybridInferenceSource.IN_CLOUD) {
+        incrementDailyCloudAIGradeCount();
+      }
       setAiEvals((prev) => ({ ...prev, [q.id]: result }));
     } catch (err) {
       setAiEvalErrors((prev) => ({
@@ -469,6 +506,7 @@ export default function TestPage() {
                   >
                     <input
                       type="text"
+                      maxLength={1000}
                       value={text}
                       disabled={isRev}
                       onChange={(e) =>
@@ -513,7 +551,7 @@ export default function TestPage() {
                         </span>
                         {aiEval && (
                           <span className="px-2 py-0.5 rounded-full text-xs border border-current tabular-nums">
-                            {t('test.ai_score', { score: aiEval.data.score })}
+                            {t('test.ai_score', { score: Math.round(aiEval.data.score * 100) })}
                           </span>
                         )}
                       </div>
@@ -806,7 +844,7 @@ export default function TestPage() {
                         </div>
                         {aiEval && (
                           <span className="text-xs text-muted-foreground tabular-nums">
-                            {t('test.ai_score', { score: aiEval.data.score })}
+                            {t('test.ai_score', { score: Math.round(aiEval.data.score * 100) })}
                           </span>
                         )}
                       </div>

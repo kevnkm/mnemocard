@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   INTEREST_CATEGORIES,
@@ -7,6 +8,7 @@ import {
   SCROLL_SENSITIVITY_STEP,
   formatSubjectLabel,
   normalizeScrollSensitivity,
+  type UserPreferences,
 } from '@mnemocard/core';
 
 import { Footer } from '@/components/footer';
@@ -15,26 +17,79 @@ import { Navbar } from '@/components/navbar';
 import { useI18n } from '@/i18n';
 import {
   resetWebStore,
-  setWebAnswerSide,
   updateWebPreferences,
   useWebStore,
 } from '@/lib/local-store';
 
+type SettingsDraft = Omit<
+  Pick<
+    UserPreferences,
+    'dailyGoalMinutes' | 'answerSide' | 'autoPlayAudio' | 'scrollSensitivity' | 'interests'
+  >,
+  never
+> & {
+  subjectIds: string[];
+};
+
+function toDraft(prefs: UserPreferences): SettingsDraft {
+  return {
+    dailyGoalMinutes: prefs.dailyGoalMinutes,
+    answerSide: prefs.answerSide,
+    autoPlayAudio: prefs.autoPlayAudio,
+    scrollSensitivity: prefs.scrollSensitivity,
+    subjectIds: prefs.subjectIds ?? [],
+    interests: prefs.interests,
+  };
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function isSameDraft(a: SettingsDraft, b: SettingsDraft): boolean {
+  return (
+    a.dailyGoalMinutes === b.dailyGoalMinutes &&
+    a.answerSide === b.answerSide &&
+    a.autoPlayAudio === b.autoPlayAudio &&
+    a.scrollSensitivity === b.scrollSensitivity &&
+    sameList(a.subjectIds, b.subjectIds) &&
+    sameList(a.interests, b.interests)
+  );
+}
+
 export default function SettingsPage() {
   const { t } = useI18n();
   const { preferences } = useWebStore();
+  const saved = toDraft(preferences);
+  const [draft, setDraft] = useState<SettingsDraft | null>(null);
+  const current = draft ?? saved;
+  const isDirty = draft !== null && !isSameDraft(draft, saved);
+
+  const patchDraft = (patch: Partial<SettingsDraft>) => {
+    setDraft((prev) => {
+      const next = { ...(prev ?? saved), ...patch };
+      return isSameDraft(next, saved) ? null : next;
+    });
+  };
 
   const toggleInterest = (item: string) => {
-    const next = preferences.interests.includes(item)
-      ? preferences.interests.filter((x) => x !== item)
-      : [...preferences.interests, item];
-    updateWebPreferences({ interests: next });
+    const next = current.interests.includes(item)
+      ? current.interests.filter((x) => x !== item)
+      : [...current.interests, item];
+    patchDraft({ interests: next });
   };
 
   const toggleSubject = (sub: string) => {
-    const current = preferences.subjectIds ?? [];
-    const next = current.includes(sub) ? current.filter((x) => x !== sub) : [...current, sub];
-    updateWebPreferences({ subjectIds: next });
+    const next = current.subjectIds.includes(sub)
+      ? current.subjectIds.filter((x) => x !== sub)
+      : [...current.subjectIds, sub];
+    patchDraft({ subjectIds: next });
+  };
+
+  const handleSave = () => {
+    if (!draft) return;
+    updateWebPreferences(draft);
+    setDraft(null);
   };
 
   const segBtn = (active: boolean) =>
@@ -59,8 +114,8 @@ export default function SettingsPage() {
                   <button
                     key={mins}
                     type="button"
-                    onClick={() => updateWebPreferences({ dailyGoalMinutes: mins })}
-                    className={segBtn(preferences.dailyGoalMinutes === mins)}
+                    onClick={() => patchDraft({ dailyGoalMinutes: mins })}
+                    className={segBtn(current.dailyGoalMinutes === mins)}
                   >
                     <StableLabel>{t('settings.minutes_short', { count: mins })}</StableLabel>
                   </button>
@@ -74,8 +129,8 @@ export default function SettingsPage() {
                   <button
                     key={side}
                     type="button"
-                    onClick={() => setWebAnswerSide(side)}
-                    className={`${segBtn(preferences.answerSide === side)} capitalize`}
+                    onClick={() => patchDraft({ answerSide: side })}
+                    className={`${segBtn(current.answerSide === side)} capitalize`}
                   >
                     <StableLabel>{t(side === 'term' ? 'common.term' : 'common.definition')}</StableLabel>
                   </button>
@@ -86,8 +141,8 @@ export default function SettingsPage() {
               <span className="text-sm">{t('settings.autoplay')}</span>
               <input
                 type="checkbox"
-                checked={preferences.autoPlayAudio}
-                onChange={(e) => updateWebPreferences({ autoPlayAudio: e.target.checked })}
+                checked={current.autoPlayAudio}
+                onChange={(e) => patchDraft({ autoPlayAudio: e.target.checked })}
                 className="w-4 h-4 accent-primary"
               />
             </label>
@@ -107,17 +162,17 @@ export default function SettingsPage() {
                   min={SCROLL_SENSITIVITY_MIN}
                   max={SCROLL_SENSITIVITY_MAX}
                   step={SCROLL_SENSITIVITY_STEP}
-                  value={preferences.scrollSensitivity}
+                  value={current.scrollSensitivity}
                   onChange={(e) =>
-                    updateWebPreferences({
+                    patchDraft({
                       scrollSensitivity: normalizeScrollSensitivity(Number(e.target.value)),
                     })
                   }
-                  aria-valuetext={`${preferences.scrollSensitivity}×`}
+                  aria-valuetext={`${current.scrollSensitivity}×`}
                   className="w-40 accent-primary cursor-pointer"
                 />
                 <span className="w-10 text-right text-sm tabular-nums">
-                  {preferences.scrollSensitivity}×
+                  {current.scrollSensitivity}×
                 </span>
               </div>
             </div>
@@ -137,7 +192,7 @@ export default function SettingsPage() {
                 <div className="text-xs text-muted-foreground">{cat.label}</div>
                 <div className="flex flex-wrap gap-1.5">
                   {cat.subjects.map((sub) => {
-                    const active = (preferences.subjectIds ?? []).includes(sub);
+                    const active = current.subjectIds.includes(sub);
                     return (
                       <button
                         key={sub}
@@ -173,7 +228,7 @@ export default function SettingsPage() {
                 <div className="text-xs text-muted-foreground">{cat.label}</div>
                 <div className="flex flex-wrap gap-1.5">
                   {cat.items.map((item) => {
-                    const active = preferences.interests.includes(item);
+                    const active = current.interests.includes(item);
                     return (
                       <button
                         key={item}
@@ -203,6 +258,7 @@ export default function SettingsPage() {
             type="button"
             onClick={() => {
               if (window.confirm(t('settings.reset_confirm'))) {
+                setDraft(null);
                 resetWebStore();
               }
             }}
@@ -212,6 +268,32 @@ export default function SettingsPage() {
           </button>
         </section>
       </main>
+
+      {isDirty && (
+        <div
+          role="region"
+          aria-label={t('settings.unsaved_changes')}
+          className="fixed bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 max-w-md ml-auto rounded-lg border border-border bg-card text-card-foreground shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+        >
+          <span className="font-medium text-muted-foreground">{t('settings.unsaved_changes')}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDraft(null)}
+              className="h-8 px-3 rounded-md border border-border font-medium hover:bg-muted cursor-pointer"
+            >
+              {t('settings.discard')}
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="h-8 px-3.5 rounded-md bg-primary text-primary-foreground font-medium hover:opacity-90 cursor-pointer"
+            >
+              {t('settings.save')}
+            </button>
+          </div>
+        </div>
+      )}
 
       <Footer />
     </div>
