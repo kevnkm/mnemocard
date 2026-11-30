@@ -50,14 +50,18 @@ import kotlinx.coroutines.launch
 
 private val CARD_COUNTS = listOf(3, 5, 8, 12)
 
+/**
+ * Generates cards from a topic or notes, then hands them to the deck editor through `onAdd`.
+ * `initialTopic` starts the topic field, usually with the draft's title.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GenerateDeckScreen(onClose: () -> Unit, onSave: (Deck) -> Unit) {
+fun GenerateDeckScreen(initialTopic: String, onClose: () -> Unit, onAdd: (Deck) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val configured = remember { HybridAI.isConfigured(context) }
 
-    var topic by remember { mutableStateOf("") }
+    var topic by remember { mutableStateOf(initialTopic) }
     var cardCount by remember { mutableIntStateOf(5) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -107,15 +111,15 @@ fun GenerateDeckScreen(onClose: () -> Unit, onSave: (Deck) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("New deck") },
+                title = { Text("Generate with AI") },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
                     }
                 },
                 actions = {
-                    TextButton(onClick = { result?.let { onSave(it.first) } }, enabled = result != null) {
-                        Text("Save")
+                    TextButton(onClick = { result?.let { onAdd(it.first) } }, enabled = result != null) {
+                        Text("Add")
                     }
                 },
             )

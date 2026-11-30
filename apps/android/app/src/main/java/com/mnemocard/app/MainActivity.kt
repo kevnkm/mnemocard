@@ -5,19 +5,38 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mnemocard.app.ui.CreateScreen
 import com.mnemocard.app.ui.DeckListScreen
+import com.mnemocard.app.ui.DeckDetailScreen
 import com.mnemocard.app.ui.DeckScreen
+import com.mnemocard.app.ui.ExploreScreen
 import com.mnemocard.app.ui.GenerateDeckScreen
 import com.mnemocard.app.ui.MyDecksScreen
 import com.mnemocard.app.ui.ProfileScreen
+import com.mnemocard.app.ui.TestScreen
 import com.mnemocard.app.ui.MnemoCardTheme
 
 class MainActivity : ComponentActivity() {
@@ -35,53 +54,127 @@ private fun MnemoCardApp() {
 
     val decks by DeckStore.decks.collectAsState()
     val account by DeckStore.account.collectAsState()
-    // Screens stacked under an open deck: home, profile, or my decks.
-    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    val explore: ExploreViewModel = viewModel()
+    val draft: CreateViewModel = viewModel()
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var generating by rememberSaveable { mutableStateOf(false) }
+    var showingMyDecks by rememberSaveable { mutableStateOf(false) }
+    // An open deck covers the tabs. It's the user's own deck or one loaded in Explore.
     var openDeckId by rememberSaveable { mutableStateOf<String?>(null) }
-    val openDeck = decks.firstOrNull { it.id == openDeckId }
+    // What the open deck shows: its page, or studying or testing it from there.
+    var deckMode by rememberSaveable { mutableStateOf(DeckMode.Page) }
+    fun openDeck(deck: Deck) {
+        openDeckId = deck.id
+        deckMode = DeckMode.Page
+    }
+    val openDeck = openDeckId?.let { id -> decks.firstOrNull { it.id == id } ?: explore.deck(id) }
+    // A deck that can't be found (say, an Explore deck after the process restarts) shouldn't
+    // pop open later once Explore loads it again.
+    LaunchedEffect(openDeckId, openDeck == null) {
+        if (openDeck == null) openDeckId = null
+    }
+    // Keeps each tab's scroll position while another tab or a deck is showing.
+    val tabStates = rememberSaveableStateHolder()
 
     when {
         generating -> {
             BackHandler { generating = false }
             GenerateDeckScreen(
+                initialTopic = draft.title.trim(),
                 onClose = { generating = false },
-                onSave = {
-                    DeckStore.add(it)
+                onAdd = {
+                    draft.addGenerated(it)
                     generating = false
                 },
             )
         }
-        openDeck != null -> {
-            BackHandler { openDeckId = null }
-            DeckScreen(deck = openDeck, onBack = { openDeckId = null })
+        openDeck != null -> when (deckMode) {
+            DeckMode.Page -> {
+                BackHandler { openDeckId = null }
+                DeckDetailScreen(
+                    deck = openDeck,
+                    isOwn = decks.any { it.id == openDeck.id },
+                    onBack = { openDeckId = null },
+                    onStudy = { deckMode = DeckMode.Study },
+                    onTest = { deckMode = DeckMode.Test },
+                )
+            }
+            DeckMode.Study -> {
+                BackHandler { deckMode = DeckMode.Page }
+                DeckScreen(deck = openDeck, onBack = { deckMode = DeckMode.Page })
+            }
+            DeckMode.Test -> {
+                BackHandler { deckMode = DeckMode.Page }
+                TestScreen(deck = openDeck, onBack = { deckMode = DeckMode.Page })
+            }
         }
-        screen == Screen.MyDecks -> {
-            BackHandler { screen = Screen.Profile }
+        showingMyDecks -> {
+            BackHandler { showingMyDecks = false }
             MyDecksScreen(
                 decks = decks,
-                onBack = { screen = Screen.Profile },
-                onOpen = { openDeckId = it.id },
+                onBack = { showingMyDecks = false },
+                onOpen = ::openDeck,
                 onDelete = { DeckStore.delete(it.id) },
             )
         }
-        screen == Screen.Profile -> {
-            BackHandler { screen = Screen.Home }
-            ProfileScreen(
-                account = account,
-                deckCount = decks.size,
-                onBack = { screen = Screen.Home },
-                onMyDecks = { screen = Screen.MyDecks },
-            )
+        else -> {
+            BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
+            Scaffold(
+                bottomBar = {
+                    NavigationBar {
+                        TabItem("Home", R.drawable.ic_home, tab == Tab.Home) { tab = Tab.Home }
+                        TabItem("Explore", R.drawable.ic_explore, tab == Tab.Explore) { tab = Tab.Explore }
+                        TabItem("Create", R.drawable.ic_add_circle, tab == Tab.Create) { tab = Tab.Create }
+                        TabItem("Profile", R.drawable.ic_person, tab == Tab.Profile) { tab = Tab.Profile }
+                    }
+                },
+                // Each tab's own Scaffold handles the status bar.
+                contentWindowInsets = WindowInsets(0),
+            ) { padding ->
+                Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
+                    tabStates.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            Tab.Home -> DeckListScreen(
+                                decks = decks,
+                                onOpen = ::openDeck,
+                                onDelete = { DeckStore.delete(it.id) },
+                                onCreate = { tab = Tab.Create },
+                            )
+                            Tab.Explore -> ExploreScreen(explore, onOpen = ::openDeck)
+                            Tab.Create -> CreateScreen(
+                                draft = draft,
+                                onGenerate = { generating = true },
+                                // Show the new deck where it lands.
+                                onSaved = { tab = Tab.Home },
+                            )
+                            Tab.Profile -> ProfileScreen(
+                                account = account,
+                                deckCount = decks.size,
+                                onMyDecks = { showingMyDecks = true },
+                            )
+                        }
+                    }
+                }
+            }
         }
-        else -> DeckListScreen(
-            decks = decks,
-            onOpen = { openDeckId = it.id },
-            onDelete = { DeckStore.delete(it.id) },
-            onGenerate = { generating = true },
-            onProfile = { screen = Screen.Profile },
-        )
     }
 }
 
-private enum class Screen { Home, Profile, MyDecks }
+@Composable
+private fun RowScope.TabItem(
+    label: String,
+    @DrawableRes icon: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    NavigationBarItem(
+        selected = selected,
+        onClick = onClick,
+        icon = { Icon(painterResource(icon), contentDescription = null) },
+        label = { Text(label) },
+    )
+}
+
+private enum class Tab { Home, Explore, Create, Profile }
+
+private enum class DeckMode { Page, Study, Test }

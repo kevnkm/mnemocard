@@ -34,7 +34,6 @@ import com.mnemocard.app.R
 fun ProfileScreen(
     account: Account?,
     deckCount: Int,
-    onBack: () -> Unit,
     onMyDecks: () -> Unit,
 ) {
     val title = when {
@@ -50,16 +49,7 @@ fun ProfileScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Profile") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
-                    }
-                },
-            )
-        },
+        topBar = { TopAppBar(title = { Text("Profile") }) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             ListItem(

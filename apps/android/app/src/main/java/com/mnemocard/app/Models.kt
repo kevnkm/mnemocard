@@ -10,7 +10,29 @@ data class Card(
     val term: String,
     val definition: String,
     val mnemonic: String,
+) {
+    /** The sides a card steps through: the term, then the definition and notes when present. */
+    fun faces(labels: CardLabels): List<CardFace> = listOf(
+        CardFace(labels.term, term),
+        CardFace(labels.definition, definition),
+        CardFace(labels.notes, mnemonic),
+    ).filter { it.text.isNotEmpty() }
+}
+
+class CardFace(val label: String, val text: String)
+
+/** What a deck calls each side of its cards, from its field labels. */
+data class CardLabels(
+    val term: String = "Term",
+    val definition: String = "Definition",
+    val notes: String = "Mnemonics",
 )
+
+/**
+ * Whether this field label marks a field holding one LaTeX expression, like
+ * `toFieldLabelId(label) === 'latex'` in the web app.
+ */
+val String.isLatexLabel: Boolean get() = lowercase() == "latex"
 
 /** The Firebase user behind the decks. Anonymous until a sign-in provider is linked. */
 data class Account(
@@ -28,6 +50,12 @@ data class Deck(
     /** ISO 8601 strings, matching the web app's StudyDeck. */
     val createdAt: String = Instant.now().toString(),
     val updatedAt: String = createdAt,
+    /** Set for decks read from Firestore; generated decks use the default labels. */
+    val labels: CardLabels? = null,
+    /** The deck's emoji, for decks read from Firestore. */
+    val icon: String? = null,
+    /** Whether MnemoCard publishes the deck, for decks read from Firestore. */
+    val isOfficial: Boolean = false,
 )
 
 // Local file format.
@@ -107,22 +135,85 @@ internal fun firestoreToDeck(id: String, data: Map<String, Any?>): Deck? {
     val title = data["title"] as? String ?: return null
     val rawCards = data["cards"] as? List<*> ?: return null
     val createdAt = data["createdAt"] as? String ?: Instant.now().toString()
+    val layout = FieldLayout((data["fieldConfigs"] as? List<*>).orEmpty().map { it as? Map<*, *> })
     return Deck(
         id = id,
         title = title,
         summary = data["description"] as? String ?: "",
         createdAt = createdAt,
         updatedAt = data["updatedAt"] as? String ?: createdAt,
+        labels = layout.labels,
+        icon = (data["icon"] as? String)?.ifEmpty { null },
+        isOfficial = data["isOfficial"] as? Boolean ?: false,
         cards = rawCards.mapNotNull { raw ->
             val card = raw as? Map<*, *> ?: return@mapNotNull null
             val content = (card["content"] as? List<*>)?.map { it as? String ?: "" }.orEmpty()
-            val term = content.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val faces = layout.faces(content) ?: return@mapNotNull null
             Card(
                 id = card["id"] as? String ?: UUID.randomUUID().toString(),
-                term = term,
-                definition = content.getOrElse(1) { "" },
-                mnemonic = content.getOrElse(2) { "" },
+                term = faces.term,
+                definition = faces.definition,
+                mnemonic = faces.notes,
             )
         },
     )
 }
+
+/**
+ * Which of a deck's fields hold each card's term (the `subject` field), definition (the
+ * `target` field) and notes (the other fields, one per line), like `buildSkimFaces` in
+ * packages/core/src/skim.ts. Image, audio and video fields are skipped because the app only
+ * shows text.
+ */
+private class FieldLayout(private val fields: List<Map<*, *>?>) {
+    private val subject: Int
+    private val target: Int
+
+    init {
+        val roles = List(maxOf(fields.size, 2)) { i ->
+            fields.getOrNull(i)?.get("role") as? String
+                ?: when (i) { 0 -> "subject"; 1 -> "target"; else -> "none" }
+        }
+        subject = roles.indexOf("subject").coerceAtLeast(0)
+        target = roles.indices.firstOrNull { it != subject && roles[it] == "target" }
+            ?: if (subject == 0) 1 else 0
+    }
+
+    val labels: CardLabels
+        get() {
+            val notes = fields.indices
+                .filter { it != subject && it != target && isText(it) }
+                .mapNotNull(::label)
+            val defaults = CardLabels()
+            return CardLabels(
+                term = label(subject) ?: defaults.term,
+                definition = label(target) ?: defaults.definition,
+                notes = if (notes.isEmpty()) defaults.notes else notes.joinToString(" · "),
+            )
+        }
+
+    fun faces(content: List<String>): CardFaces? {
+        val text = List(maxOf(fields.size, content.size, 2)) { i ->
+            if (isText(i)) content.getOrElse(i) { "" }.trim() else ""
+        }
+        var term = text[subject]
+        var definition = text[target]
+        if (term.isEmpty()) {
+            term = definition
+            definition = ""
+        }
+        if (term.isEmpty()) return null
+        val notes = text.indices
+            .filter { it != subject && it != target && text[it].isNotEmpty() }
+            .joinToString("\n") { text[it] }
+        return CardFaces(term, definition, notes)
+    }
+
+    private fun isText(i: Int): Boolean =
+        i >= fields.size || (fields[i]?.get("type") as? String ?: "text") == "text"
+
+    private fun label(i: Int): String? =
+        (fields.getOrNull(i)?.get("label") as? String)?.takeIf { it.isNotEmpty() }
+}
+
+private class CardFaces(val term: String, val definition: String, val notes: String)

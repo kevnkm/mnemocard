@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -32,28 +32,9 @@ fun DeckListScreen(
     decks: List<Deck>,
     onOpen: (Deck) -> Unit,
     onDelete: (Deck) -> Unit,
-    onGenerate: () -> Unit,
-    onProfile: () -> Unit,
+    onCreate: () -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("MnemoCard") },
-                actions = {
-                    IconButton(onClick = onProfile) {
-                        Icon(painterResource(R.drawable.ic_person), contentDescription = "Profile")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onGenerate,
-                icon = { Icon(painterResource(R.drawable.ic_sparkles), contentDescription = null) },
-                text = { Text("Generate") },
-            )
-        },
-    ) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("MnemoCard") }) }) { padding ->
         if (decks.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Column(
@@ -63,10 +44,13 @@ fun DeckListScreen(
                 ) {
                     Text("No decks yet", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Generate a deck from any topic or your study notes.",
+                        "Write a deck yourself, or generate one from a topic or your notes.",
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Button(onClick = onCreate, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Create a deck")
+                    }
                 }
             }
         } else {
