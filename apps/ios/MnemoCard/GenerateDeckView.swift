@@ -69,9 +69,14 @@ struct GenerateDeckView: View {
           } header: {
             Text(result.deck.title)
           } footer: {
-            Label(
-              "\(result.response.runtimeLabel) · \(result.response.latency.formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow)))",
-              systemImage: result.response.source == .onDevice ? "iphone" : "cloud")
+            VStack(alignment: .leading, spacing: 4) {
+              if let notice = DeckPrompt.blankNotice(result.deck.cards) {
+                Text(notice)
+              }
+              Label(
+                "\(result.response.runtimeLabel) · \(result.response.latency.formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow)))",
+                systemImage: result.response.source == .onDevice ? "iphone" : "cloud")
+            }
           }
         }
       }
@@ -105,12 +110,20 @@ struct GenerateDeckView: View {
     errorMessage = nil
     defer { isGenerating = false }
     let topic = topic
+    let prompt = DeckPrompt.generate(
+      topic: topic, cardCount: cardCount, interests: onboarding?.profile.interests ?? [])
     do {
-      let response = try await ai.generate(
-        prompt: DeckPrompt.generate(
-          topic: topic, cardCount: cardCount, interests: onboarding?.profile.interests ?? []),
-        instructions: DeckPrompt.instructions)
-      result = (try DeckPrompt.parse(response.text, topic: topic), response)
+      // Models, the on-device one especially, now and then reply with broken JSON or no
+      // usable cards. That rarely happens twice in a row, so ask once more.
+      for attempt in 1...DeckPrompt.attempts {
+        let response = try await ai.generate(prompt: prompt, instructions: DeckPrompt.instructions)
+        do {
+          result = (try DeckPrompt.parse(response.text, topic: topic), response)
+          return
+        } catch let error as DeckPrompt.ParseError where attempt < DeckPrompt.attempts {
+          print("[HybridAI] Deck reply \(attempt) of \(DeckPrompt.attempts) was unusable: \(error)")
+        }
+      }
     } catch {
       errorMessage = error.localizedDescription
     }

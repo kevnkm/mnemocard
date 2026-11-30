@@ -63,6 +63,10 @@ struct Deck: Identifiable, Codable, Hashable {
   var title: String
   var summary: String
   var cards: [Card]
+  /// The library category id (`LIBRARY_CATEGORIES` in packages/core); nil means "other".
+  var category: String?
+  /// One of the category's subject ids; nil or "" when none fits.
+  var subject: String?
   /// Set for decks read from Firestore; generated decks use the default labels.
   var labels: CardLabels?
   /// Optional per-side language hints read from Firestore `fieldConfigs`.
@@ -95,6 +99,8 @@ extension Deck {
     updatedAt = data["updatedAt"] as? String ?? createdAt
     icon = (data["icon"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     isOfficial = data["isOfficial"] as? Bool
+    category = data["category"] as? String
+    subject = data["subject"] as? String
     let layout = FieldLayout(data["fieldConfigs"] as? [[String: Any]] ?? [])
     labels = layout.labels
     langs = layout.langs
@@ -114,9 +120,9 @@ extension Deck {
       "description": summary,
       "icon": "🧠",
       "color": "#FF7060",
-      "category": "other",
-      "subject": "general",
-      "tags": ["other"],
+      "category": category ?? "other",
+      "subject": subject ?? "",
+      "tags": [category ?? "other"],
       "fieldConfigs": [
         ["label": "term", "type": "text", "lang": "en", "role": "subject"],
         ["label": "definition", "type": "text", "lang": "en", "role": "target"],

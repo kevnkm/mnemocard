@@ -9,6 +9,9 @@ struct CreateView: View {
 
   @State private var title = ""
   @State private var summary = ""
+  /// Where the deck is filed in the library, picked by AI generation.
+  @State private var category: String?
+  @State private var subject: String?
   @State private var cards = [Card.blank, Card.blank]
   @State private var showingGenerator = false
   /// The number of a card that has a definition or mnemonic but no term.
@@ -140,10 +143,14 @@ struct CreateView: View {
   }
 
   /// Adds generated cards after the ones already written, dropping blank cards, and uses the
-  /// generated title and description where the draft has none.
+  /// generated title, description and library subject where the draft has none.
   private func addGenerated(_ deck: Deck) {
     if title.trimmed.isEmpty { title = deck.title }
     if summary.trimmed.isEmpty { summary = deck.summary }
+    if subject?.isEmpty ?? true, deck.category != nil {
+      category = deck.category
+      subject = deck.subject
+    }
     withAnimation { cards = cards.filter { !$0.isBlank } + deck.cards }
   }
 
@@ -153,10 +160,15 @@ struct CreateView: View {
       cardMissingTerm = number(of: written[index])
       return
     }
-    store.add(Deck(title: title.trimmed, summary: summary.trimmed, cards: written))
+    store.add(
+      Deck(
+        title: title.trimmed, summary: summary.trimmed, cards: written,
+        category: category, subject: subject))
     focus = nil
     title = ""
     summary = ""
+    category = nil
+    subject = nil
     cards = [.blank, .blank]
     onSaved()
   }
