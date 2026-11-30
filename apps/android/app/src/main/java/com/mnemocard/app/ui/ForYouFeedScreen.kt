@@ -1,5 +1,6 @@
 package com.mnemocard.app.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -83,6 +84,11 @@ private val FeedFlickMinDistance = 20.dp
 private const val FeedFlickVelocityDp = 500f
 private val FeedCardGap = 16.dp
 private const val FeedRubberBand = 0.2f
+
+// monic's reel timings: a quick ease-in-out settle onto the next card, a faster snap-back.
+private val FeedSettleEasing = CubicBezierEasing(0.455f, 0.03f, 0.515f, 0.955f)
+private const val FeedSettleMs = 170
+private const val FeedSnapBackMs = 140
 private val FeedCardShape = RoundedCornerShape(30.dp)
 
 private const val MAX_FEED_ITEMS = 60
@@ -173,6 +179,10 @@ private class FeedReelState(index: Int) {
     var faceAtDragStart = 0f
     var faceDrag = 0f
     var cardMotion: Job? = null
+
+    /** True while a card settles into place; drags that start then are ignored until lift. */
+    var settling = false
+    var dragIgnored = false
     var faceMotion: Job? = null
 
     val faceIndex: Int get() = faceByCard[index] ?: 0
@@ -266,12 +276,6 @@ fun ForYouFeedScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(32.dp),
                         ) {
-                            Icon(
-                                painterResource(R.drawable.ic_sparkles),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp),
-                            )
                             Text("Your feed is empty", style = MaterialTheme.typography.titleLarge)
                             Text(
                                 "Create a deck or explore the library to fill your For You feed.",
@@ -328,18 +332,6 @@ private fun FeedTopBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_sparkles),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "For You",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
         Spacer(Modifier.weight(1f))
         if (position != null) {
             Text(
@@ -390,22 +382,31 @@ private fun FeedReel(
 
         fun move(step: Int) {
             val target = state.index + step
+            if (step != 0 && state.settling) return
             val moving = step != 0 && target in 0..count
             if (moving) speaker.stop()
             state.cardMotion?.cancel()
             state.cardMotion = scope.launch {
                 if (moving) {
+                    state.settling = true
                     state.offset += step * stride
                     state.index = target
                     state.faceProgress = 0f
                     state.faceByCard[target] = 0
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 }
-                animate(
-                    initialValue = state.offset,
-                    targetValue = 0f,
-                    animationSpec = tween(if (moving) 200 else 140, easing = FastOutSlowInEasing),
-                ) { value, _ -> state.offset = value }
+                try {
+                    animate(
+                        initialValue = state.offset,
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            if (moving) FeedSettleMs else FeedSnapBackMs,
+                            easing = FeedSettleEasing,
+                        ),
+                    ) { value, _ -> state.offset = value }
+                } finally {
+                    if (moving) state.settling = false
+                }
             }
         }
 
@@ -430,11 +431,13 @@ private fun FeedReel(
         }
 
         val vertical = rememberDraggableState { delta ->
+            if (state.dragIgnored) return@rememberDraggableState
             state.pull += delta
             val atLimit = if (state.pull > 0) state.index == 0 else state.index == count
             state.offset = if (atLimit) state.pull * FeedRubberBand else state.pull
         }
         val sideways = rememberDraggableState { delta ->
+            if (state.dragIgnored) return@rememberDraggableState
             state.faceDrag += delta
             val raw = state.faceAtDragStart - state.faceDrag / width
             val last = (faceCount() - 1).coerceAtLeast(0).toFloat()
@@ -452,10 +455,17 @@ private fun FeedReel(
                     state = vertical,
                     orientation = Orientation.Vertical,
                     onDragStarted = {
-                        state.cardMotion?.cancel()
-                        state.pull = state.offset
+                        state.dragIgnored = state.settling
+                        if (!state.dragIgnored) {
+                            state.cardMotion?.cancel()
+                            state.pull = state.offset
+                        }
                     },
                     onDragStopped = { velocity ->
+                        if (state.dragIgnored) {
+                            state.dragIgnored = false
+                            return@draggable
+                        }
                         val pull = state.pull
                         move(
                             when {
@@ -471,11 +481,18 @@ private fun FeedReel(
                     orientation = Orientation.Horizontal,
                     enabled = faceCount() > 1,
                     onDragStarted = {
-                        state.faceMotion?.cancel()
-                        state.faceAtDragStart = state.faceProgress
-                        state.faceDrag = 0f
+                        state.dragIgnored = state.settling
+                        if (!state.dragIgnored) {
+                            state.faceMotion?.cancel()
+                            state.faceAtDragStart = state.faceProgress
+                            state.faceDrag = 0f
+                        }
                     },
                     onDragStopped = { velocity ->
+                        if (state.dragIgnored) {
+                            state.dragIgnored = false
+                            return@draggable
+                        }
                         val last = (faceCount() - 1).coerceAtLeast(0)
                         val start = state.faceAtDragStart.roundToInt().coerceIn(0, last)
                         val moved = state.faceDrag
@@ -577,19 +594,6 @@ private fun FeedEndCard(count: Int, color: Color, onRefresh: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier
-                .size(80.dp)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(26.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_sparkles),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(38.dp),
-            )
-        }
         Text(
             "You're all caught up",
             style = MaterialTheme.typography.headlineSmall,

@@ -103,7 +103,8 @@ struct ForYouFeedView: View {
   @State private var faceByCard: [Int: Int] = [:]
   @State private var offset: CGFloat = 0
   @State private var faceProgress: CGFloat = 0
-  @State private var dragAxis: Axis?
+  @State private var dragMode: DragMode?
+  @State private var isSettling = false
   @State private var faceSteps = 0
   @State private var faceAtDragStart: CGFloat = 0
   @State private var speaker = CardSpeaker()
@@ -113,6 +114,19 @@ struct ForYouFeedView: View {
   private static let flickVelocity: CGFloat = 500
   private static let flickMinDistance: CGFloat = 20
   private static let rubberBand: CGFloat = 0.2
+  /// A sideways drag claims the gesture after 8pt, a vertical one after 16pt (as in monic).
+  private static let sidewaysActivation: CGFloat = 8
+  private static let verticalActivation: CGFloat = 16
+  /// monic's reel timings: a quick ease-in-out settle onto the next card, a faster snap-back.
+  private static let settle = Animation.timingCurve(0.455, 0.03, 0.515, 0.955, duration: 0.17)
+  private static let snapBack = Animation.timingCurve(0.455, 0.03, 0.515, 0.955, duration: 0.14)
+
+  private enum DragMode {
+    case vertical
+    case sideways
+    /// Started while a card was still settling; ignored until the finger lifts.
+    case ignored
+  }
 
   private var count: Int { feed.count }
   private var faceIndex: Int { faceByCard[index] ?? 0 }
@@ -133,7 +147,7 @@ struct ForYouFeedView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if feed.isEmpty {
           ContentUnavailableView {
-            Label("Your feed is empty", systemImage: "sparkles")
+            Text("Your feed is empty")
           } description: {
             Text("Create a deck or explore the library to fill your For You feed.")
           } actions: {
@@ -166,13 +180,6 @@ struct ForYouFeedView: View {
 
   private var topBar: some View {
     HStack(spacing: 10) {
-      HStack(spacing: 6) {
-        Image(systemName: "sparkles")
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(Color.accentColor)
-        Text("For You")
-          .font(.title3.weight(.bold))
-      }
       Spacer()
       if !feed.isEmpty {
         Text("\(min(index + 1, count)) / \(count)")
@@ -297,27 +304,42 @@ struct ForYouFeedView: View {
   // MARK: - Gestures
 
   private func drag(width: CGFloat) -> some Gesture {
-    DragGesture(minimumDistance: 10)
+    DragGesture(minimumDistance: Self.sidewaysActivation)
       .onChanged { value in
         let translation = value.translation
-        if dragAxis == nil {
-          let sideways = abs(translation.width) > abs(translation.height)
-          dragAxis = sideways && faceCount > 1 ? .horizontal : .vertical
-          faceAtDragStart = faceProgress
+        if dragMode == nil {
+          if isSettling {
+            dragMode = .ignored
+          } else if faceCount > 1, abs(translation.width) >= Self.sidewaysActivation,
+            abs(translation.height) < Self.verticalActivation
+          {
+            dragMode = .sideways
+            faceAtDragStart = faceProgress
+          } else if abs(translation.height) >= Self.verticalActivation {
+            dragMode = .vertical
+          } else {
+            return
+          }
         }
-        if dragAxis == .vertical {
+        switch dragMode {
+        case .vertical:
           offset = pulledOffset(translation.height)
-        } else {
+        case .sideways:
           faceProgress = pulledFace(faceAtDragStart - translation.width / width)
+        case .ignored, nil:
+          break
         }
       }
       .onEnded { value in
-        if dragAxis == .vertical {
+        switch dragMode {
+        case .vertical:
           endVerticalDrag(value)
-        } else {
+        case .sideways:
           endSidewaysDrag(value, width: width)
+        case .ignored, nil:
+          break
         }
-        dragAxis = nil
+        dragMode = nil
       }
   }
 
@@ -344,7 +366,7 @@ struct ForYouFeedView: View {
     } else if pull > 0, pull >= Self.advanceDistance || velocity >= Self.flickVelocity {
       move(by: -1)
     } else {
-      withAnimation(.easeOut(duration: 0.14)) { offset = 0 }
+      withAnimation(Self.snapBack) { offset = 0 }
     }
   }
 
@@ -365,16 +387,20 @@ struct ForYouFeedView: View {
 
   private func move(by step: Int) {
     let target = index + step
+    guard !isSettling else { return }
     guard (0...count).contains(target) else {
-      withAnimation(.easeOut(duration: 0.14)) { offset = 0 }
+      withAnimation(Self.snapBack) { offset = 0 }
       return
     }
     speaker.stop()
-    withAnimation(.easeOut(duration: 0.2)) {
+    isSettling = true
+    withAnimation(Self.settle) {
       index = target
       offset = 0
       faceProgress = 0
       faceByCard[target] = 0
+    } completion: {
+      isSettling = false
     }
   }
 
@@ -397,12 +423,6 @@ private struct FeedEndCard: View {
 
   var body: some View {
     VStack(spacing: 16) {
-      Image(systemName: "sparkles")
-        .font(.system(size: 32, weight: .bold))
-        .foregroundStyle(.white)
-        .frame(width: 80, height: 80)
-        .background(Color.accentColor, in: .rect(cornerRadius: 26, style: .continuous))
-        .accessibilityHidden(true)
       Text("You're all caught up")
         .font(.title2.bold())
       Text(count == 1 ? "You went through 1 card in your feed." : "You went through all \(count) cards in your feed.")
