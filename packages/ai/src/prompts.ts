@@ -2,7 +2,17 @@ import { planColumns, type ColumnFillPlan, type FieldConfig } from '@mnemocard/c
 
 import { checkFilledCell } from './fill-checks';
 import { columnHeading, describeFillColumn } from './fill-prompt';
-import type { EvaluateRecallInput, EvaluateRecallOutput, GenerateDeckInput, GeneratedDeckOutput } from './types';
+import type {
+  EvaluateRecallInput,
+  EvaluateRecallOutput,
+  GenerateCardMnemonicInput,
+  GenerateCardMnemonicOutput,
+  GenerateDeckInput,
+  GeneratedDeckOutput,
+} from './types';
+
+/** How many interests a card mnemonic prompt lists. */
+const MAX_MNEMONIC_INTERESTS = 8;
 
 const APP_NAME = 'MnemoCard';
 
@@ -81,6 +91,36 @@ export function buildEvaluateRecallPrompt(input: EvaluateRecallInput): string {
     'Return ONLY valid JSON:',
     '{"score":0.85,"isCorrect":true,"feedback":"1 concise encouraging sentence","memoryTip":"1 brief retention nudge"}',
   ].join('\n');
+}
+
+/**
+ * Asks for one memory hook for a single card, built around the learner's interests.
+ * The iOS and Android apps mirror this prompt in MnemonicPrompt.
+ */
+export function buildCardMnemonicPrompt(input: GenerateCardMnemonicInput): string {
+  const language = input.language || 'English';
+  const interests = (input.interests ?? [])
+    .map((interest) => interest.trim())
+    .filter(Boolean)
+    .slice(0, MAX_MNEMONIC_INTERESTS);
+  return [
+    `You are ${APP_NAME}, an expert learning-science and mnemonic tutor.`,
+    `Write one vivid, memorable mnemonic in ${language} that links the term to its meaning.`,
+    interests.length
+      ? `Build the image around one of the learner's interests: ${interests.join(', ')}.`
+      : 'Use vivid, concrete everyday imagery.',
+    'Use a sound-alike, story, acronym or analogy, whichever fits best. Keep it to one or two sentences and keep the facts accurate.',
+    `Term: ${input.term}`,
+    `Meaning: ${input.definition}`,
+    'Return ONLY valid JSON:',
+    '{"mnemonic":"One or two sentence memory hook"}',
+  ].join('\n');
+}
+
+export function normalizeCardMnemonic(raw: Partial<GenerateCardMnemonicOutput>): GenerateCardMnemonicOutput {
+  const mnemonic = typeof raw.mnemonic === 'string' ? raw.mnemonic.trim() : '';
+  if (!mnemonic) throw new Error('The model did not return a mnemonic.');
+  return { mnemonic };
 }
 
 export function extractJsonObject<T>(rawText: string): T {

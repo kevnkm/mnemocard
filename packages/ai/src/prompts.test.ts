@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldConfig } from '@mnemocard/core';
 import {
+  buildCardMnemonicPrompt,
   buildEvaluateRecallPrompt,
   buildGenerateDeckPrompt,
   extractJsonObject,
+  normalizeCardMnemonic,
   normalizeGeneratedDeck,
   normalizeRecallOutput,
 } from './prompts';
@@ -148,5 +150,34 @@ describe('normalizeRecallOutput', () => {
     const out = normalizeRecallOutput({});
     expect(out.score).toBe(0.5);
     expect(out.feedback).not.toBe('');
+  });
+});
+
+describe('card mnemonic prompt', () => {
+  it('names the card and the learner interests', () => {
+    const p = buildCardMnemonicPrompt({
+      term: 'mitochondria',
+      definition: 'Powerhouse of the cell',
+      interests: ['  Soccer ', '', 'K-Pop'],
+      language: 'Korean',
+    });
+    expect(p).toContain('Term: mitochondria');
+    expect(p).toContain('Meaning: Powerhouse of the cell');
+    expect(p).toContain("learner's interests: Soccer, K-Pop.");
+    expect(p).toContain('in Korean');
+  });
+
+  it('falls back to everyday imagery without interests', () => {
+    const p = buildCardMnemonicPrompt({ term: 'gato', definition: 'cat' });
+    expect(p).toContain('everyday imagery');
+    expect(p).toContain('in English');
+  });
+
+  it('trims the reply and rejects an empty one', () => {
+    expect(normalizeCardMnemonic({ mnemonic: '  Gato sounds like gateau.  ' })).toEqual({
+      mnemonic: 'Gato sounds like gateau.',
+    });
+    expect(() => normalizeCardMnemonic({ mnemonic: '  ' })).toThrow();
+    expect(() => normalizeCardMnemonic({})).toThrow();
   });
 });

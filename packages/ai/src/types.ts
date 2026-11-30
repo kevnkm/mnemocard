@@ -78,6 +78,19 @@ export interface EvaluateRecallOutput {
   memoryTip: string;
 }
 
+export interface GenerateCardMnemonicInput {
+  term: string;
+  definition: string;
+  /** The user's interests from onboarding, used to make the hook personal. */
+  interests?: readonly string[];
+  language?: string;
+}
+
+export interface GenerateCardMnemonicOutput {
+  /** One or two sentences that tie the term to its meaning. */
+  mnemonic: string;
+}
+
 /** A filled value from another card, shown to the model as a style sample. */
 export interface FillSample {
   /** The sample card's main term, when the sample isn't from that column. */
