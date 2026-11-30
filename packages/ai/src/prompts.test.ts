@@ -99,7 +99,8 @@ describe('prompt builders', () => {
       interests: ['basketball'],
       fieldConfigs: [...termDefinition, { label: 'mnemonics', type: 'text', lang: 'en', role: 'none' }],
     });
-    expect(p).toContain('basketball');
+    expect(p).toContain("Set every memory hook in a scene from one of the learner's interests (basketball)");
+    expect(p).not.toMatch(/when helpful/i);
     expect(p).toContain('only in column 3 (mnemonics)');
   });
 
@@ -272,7 +273,8 @@ describe('card mnemonic prompt', () => {
     });
     expect(p).toContain('Term: mitochondria');
     expect(p).toContain('Meaning: Powerhouse of the cell');
-    expect(p).toContain("learner's interests: Soccer, K-Pop.");
+    expect(p).toContain("scene from one of the learner's interests: Soccer, K-Pop.");
+    expect(p).toContain('the scene must come from an interest');
     expect(p).toContain('in Korean');
   });
 

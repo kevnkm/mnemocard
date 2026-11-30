@@ -8,7 +8,14 @@ import {
 } from '@mnemocard/core';
 
 import { checkFilledCell } from './fill-checks';
-import { columnHeading, columnName, describeFillColumn, MEMORY_AID_LABELS } from './fill-prompt';
+import {
+  cleanInterests,
+  columnHeading,
+  columnName,
+  describeFillColumn,
+  interestHookRule,
+  MEMORY_AID_LABELS,
+} from './fill-prompt';
 import type {
   EvaluateRecallInput,
   EvaluateRecallOutput,
@@ -17,9 +24,6 @@ import type {
   GenerateDeckInput,
   GeneratedDeckOutput,
 } from './types';
-
-/** How many interests a card mnemonic prompt lists. */
-const MAX_MNEMONIC_INTERESTS = 8;
 
 const APP_NAME = 'MnemoCard';
 
@@ -85,9 +89,7 @@ export function buildGenerateDeckPrompt(input: GenerateDeckInput): string {
   // Decks without fields get the classic term, definition and mnemonic card.
   const writesMemoryAids = !fields || !columns || memoryAidColumns(fields, columns).length > 0;
   const interestsText =
-    input.interests && input.interests.length > 0
-      ? `Personalize mnemonic hooks around these user interests when helpful: ${input.interests.join(', ')}.`
-      : 'Use vivid, concrete everyday imagery for memory hooks.';
+    interestHookRule(input.interests) ?? 'Use vivid, concrete everyday imagery for memory hooks.';
   const exampleContent = fields
     ? `[${fields.map((_, i) => `"field ${i + 1}"`).join(', ')}]`
     : '["Term or prompt", "Concise clear definition", "One-sentence vivid mnemonic story"]';
@@ -151,17 +153,14 @@ export function buildEvaluateRecallPrompt(input: EvaluateRecallInput): string {
  */
 export function buildCardMnemonicPrompt(input: GenerateCardMnemonicInput): string {
   const language = input.language || 'English';
-  const interests = (input.interests ?? [])
-    .map((interest) => interest.trim())
-    .filter(Boolean)
-    .slice(0, MAX_MNEMONIC_INTERESTS);
+  const interests = cleanInterests(input.interests);
   return [
     `You are ${APP_NAME}, an expert learning-science and mnemonic tutor.`,
     `Write one vivid, memorable mnemonic in ${language} that links the term to its meaning.`,
     interests.length
-      ? `Build the image around one of the learner's interests: ${interests.join(', ')}.`
-      : 'Use vivid, concrete everyday imagery.',
-    'Use a sound-alike, story, acronym or analogy, whichever fits best. Keep it to one or two sentences and keep the facts accurate.',
+      ? `Set it in a scene from one of the learner's interests: ${interests.join(', ')}. A sound-alike, story, acronym or analogy can carry it, whichever fits best, but the scene must come from an interest.`
+      : 'Use vivid, concrete everyday imagery. Use a sound-alike, story, acronym or analogy, whichever fits best.',
+    'Keep it to one or two sentences and keep the facts accurate.',
     `Term: ${input.term}`,
     `Meaning: ${input.definition}`,
     'Return ONLY valid JSON:',

@@ -12,9 +12,14 @@ object DeckPrompt {
     const val ATTEMPTS = 2
 
     fun generate(topic: String, cardCount: Int, interests: List<String> = emptyList()): String {
-        val picked = interests.map { it.trim() }.filter { it.isNotEmpty() }
-        val hooks = if (picked.isEmpty()) "Use vivid, concrete everyday imagery for memory hooks."
-        else "Personalize mnemonic hooks around these user interests when helpful: ${picked.joinToString(", ")}."
+        val picked = interests.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
+        val hooks = if (picked.isEmpty()) {
+            "Use vivid, concrete everyday imagery for memory hooks."
+        } else {
+            "Set every memory hook in a scene from one of the learner's interests (${picked.joinToString(", ")}), " +
+                "varying which one across cards. " +
+                "A sound-alike or wordplay can be part of the hook, but the scene must come from an interest."
+        }
         val library = OnboardingCatalog.subjectCategories.map { "- ${it.id}: ${it.subjects.joinToString(", ")}" }
         // Without the rules, models pack a definition and a memory hook into the term
         // ("Tempo: Speed [like running]") or write the definition as a mnemonic.

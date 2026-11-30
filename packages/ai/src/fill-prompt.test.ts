@@ -114,7 +114,7 @@ describe('buildFillCellsPrompt', () => {
     const withoutAid = request(fields, [{ id: 'a', content: ['apple', '', '', ''], cells: [1] }], {
       interests: ['soccer'],
     });
-    expect(buildFillCellsPrompt(withAid)).toContain('soccer');
+    expect(buildFillCellsPrompt(withAid)).toContain("- Set every memory hook in a scene from one of the learner's interests (soccer)");
     expect(buildFillCellsPrompt(withoutAid)).not.toContain('soccer');
   });
 

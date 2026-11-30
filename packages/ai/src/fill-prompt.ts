@@ -14,6 +14,32 @@ export const MEMORY_AID_LABELS: ReadonlySet<string> = new Set(['mnemonics', 'sto
 
 const SAMPLE_MAX_CHARS = 160;
 
+/** How many of the learner's interests a prompt lists. */
+const MAX_INTERESTS = 8;
+
+/** The learner's interests, trimmed, without blanks, at most `MAX_INTERESTS`. */
+export function cleanInterests(interests: readonly string[] | undefined): string[] {
+  return (interests ?? [])
+    .map((interest) => interest.trim())
+    .filter(Boolean)
+    .slice(0, MAX_INTERESTS);
+}
+
+/**
+ * Asks for every memory hook to be set in one of the learner's interests, or null
+ * without interests. It's a requirement on purpose: worded as optional ("when
+ * helpful"), models fall back to plain sound-alikes ("psycho fan" for sycophant)
+ * and leave the interests out. The iOS and Android apps mirror this wording.
+ */
+export function interestHookRule(interests: readonly string[] | undefined): string | null {
+  const picked = cleanInterests(interests);
+  if (!picked.length) return null;
+  return (
+    `Set every memory hook in a scene from one of the learner's interests (${picked.join(', ')}), varying which one across cards. ` +
+    'A sound-alike or wordplay can be part of the hook, but the scene must come from an interest.'
+  );
+}
+
 /** A column's name in a prompt, e.g. "key takeaway". */
 export function columnName(field: FieldConfig): string {
   const id = toFieldLabelId(field.label);
@@ -185,9 +211,7 @@ export function buildFillCellsPrompt(input: FillFieldsInput): string {
   if (input.deckTitle?.trim()) contextLines.push(`Deck: ${input.deckTitle.trim()}`);
   if (input.deckDescription?.trim()) contextLines.push(`About: ${input.deckDescription.trim()}`);
   const fillsMemoryAid = [...writing].some((i) => MEMORY_AID_LABELS.has(toFieldLabelId(fields[i]!.label) ?? ''));
-  if (fillsMemoryAid && input.interests?.length) {
-    contextLines.push(`Learner interests, for memory aids when they fit: ${input.interests.join(', ')}`);
-  }
+  const interestRule = fillsMemoryAid ? interestHookRule(input.interests) : null;
 
   const cardLines = cards.map((card, n) => {
     const fill = new Set(card.cells);
@@ -213,6 +237,7 @@ export function buildFillCellsPrompt(input: FillFieldsInput): string {
     "- Base each value on the card's known cells, and keep a card's values consistent with each other.",
     '- Use "" only where a column allows it.',
     '- Write plain text: no column names, labels, surrounding quotes or markdown.',
+    ...(interestRule ? [`- ${interestRule}`] : []),
     ...(input.retry
       ? [
           "- Earlier answers for these cells were rejected for the wrong language or format, or for not using the card's word. Follow the column descriptions exactly.",

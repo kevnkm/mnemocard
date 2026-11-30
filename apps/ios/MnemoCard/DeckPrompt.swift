@@ -13,7 +13,7 @@ enum DeckPrompt {
     let hooks =
       interests.isEmpty
       ? "Use vivid, concrete everyday imagery for memory hooks."
-      : "Personalize mnemonic hooks around these user interests when helpful: \(interests.joined(separator: ", "))."
+      : "Set every memory hook in a scene from one of the learner's interests (\(interests.prefix(8).joined(separator: ", "))), varying which one across cards. A sound-alike or wordplay can be part of the hook, but the scene must come from an interest."
     let library = OnboardingCatalog.subjectCategories
       .map { "- \($0.id): \($0.subjects.joined(separator: ", "))" }
       .joined(separator: "\n")
