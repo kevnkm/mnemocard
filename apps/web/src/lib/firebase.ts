@@ -17,6 +17,10 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
 );
 
+export const isStorageConfigured = Boolean(
+  isFirebaseConfigured && firebaseConfig.storageBucket
+);
+
 const appCheckSiteKey: string | undefined =
   import.meta.env.VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY || undefined;
 
@@ -36,10 +40,21 @@ function readDebugToken(): string | boolean | undefined {
 let cachedApp: FirebaseApp | null = null;
 let cachedAIClient: HybridAIClient | null = null;
 let aiSettings = DEFAULT_AI_SETTINGS;
+let aiCloudAllowed = false;
 
-/** Remote Config picks the mode; without Firebase credentials there is no cloud to fall back to. */
+/**
+ * Remote Config picks the mode for authenticated users; guest users and builds without
+ * Firebase credentials are strictly limited to on-device AI.
+ */
 function getAIMode(): HybridInferenceMode {
-  return isFirebaseConfigured ? aiSettings.defaultAIMode : HybridInferenceMode.ONLY_ON_DEVICE;
+  return isFirebaseConfigured && aiCloudAllowed
+    ? aiSettings.defaultAIMode
+    : HybridInferenceMode.ONLY_ON_DEVICE;
+}
+
+export function setCloudAIAllowed(allowed: boolean): void {
+  aiCloudAllowed = allowed;
+  cachedAIClient?.setMode(getAIMode());
 }
 
 export async function loadRemoteAISettings(): Promise<void> {

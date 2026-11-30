@@ -16,7 +16,7 @@ import {
   type UserPreferences,
 } from '@mnemocard/core';
 import type { AuthUser, CloudDecks, CloudProfile } from './cloud-decks';
-import { getFirebaseApp, getHybridAIClient, isFirebaseConfigured } from './firebase';
+import { getFirebaseApp, getHybridAIClient, isFirebaseConfigured, setCloudAIAllowed } from './firebase';
 
 const STORAGE_KEYS = {
   DECKS: 'mnemocard_web_decks_v1',
@@ -286,6 +286,7 @@ function settleLibrary(ownedHydration: Promise<void>): void {
 
 function applyAuthChange(user: AuthUser | null): void {
   const uid = user?.uid ?? null;
+  setCloudAIAllowed(Boolean(user));
   const decks = applyPinnedFlags(snapshot.decks, pinnedDeckIds, uid);
   snapshot = {
     ...snapshot,
@@ -469,9 +470,6 @@ export interface SaveWebDeckInput {
 }
 
 export function saveWebDeck(input: SaveWebDeckInput): StudyDeck {
-  if (isFirebaseConfigured && !snapshot.authUser) {
-    throw new Error('Sign in with Google to create or edit decks.');
-  }
   const now = new Date().toISOString();
   const existing = input.id ? snapshot.decks.find((d) => d.id === input.id) : undefined;
   const deckId = existing?.id ?? `deck-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -513,7 +511,9 @@ export function saveWebDeck(input: SaveWebDeckInput): StudyDeck {
     : [savedDeck, ...snapshot.decks];
 
   persistLocalDecks(nextDecks);
-  cloud?.save(savedDeck);
+  if (snapshot.authUser) {
+    cloud?.save(savedDeck);
+  }
   snapshot = { ...snapshot, decks: nextDecks };
   emit();
   return savedDeck;
@@ -544,7 +544,7 @@ export function deleteWebDeck(deckId: string): void {
   pinnedDeckIds.delete(deckId);
   writePinnedSet(pinnedDeckIds);
   persistLocalDecks(nextDecks);
-  if (target && isOwnedDeck(target, snapshot.currentUid)) {
+  if (target && snapshot.authUser && target.ownerId && isOwnedDeck(target, snapshot.currentUid)) {
     cloud?.remove(deckId);
   }
   snapshot = { ...snapshot, decks: nextDecks, progressMap: nextProgress };
@@ -710,7 +710,7 @@ export function toggleWebDeckInMyDecks(deckId: string, forceState?: boolean): vo
 
 export function resetWebStore(): void {
   for (const deck of snapshot.decks) {
-    if (isOwnedDeck(deck, snapshot.currentUid)) {
+    if (snapshot.authUser && deck.ownerId && isOwnedDeck(deck, snapshot.currentUid)) {
       cloud?.remove(deck.id);
     }
   }

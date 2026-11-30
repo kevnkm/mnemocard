@@ -1,4 +1,5 @@
 import FirebaseAILogic
+import FirebaseAuth
 import FirebaseCore
 import Foundation
 import OSLog
@@ -42,6 +43,13 @@ struct NoModelAvailableError: LocalizedError {
   }
 }
 
+struct CloudAISignInRequiredError: LocalizedError {
+  let reason: String
+  var errorDescription: String? {
+    "\(reason) Sign in to use cloud AI."
+  }
+}
+
 /// Runs a prompt on Apple's on-device model when it's ready, and otherwise on Gemini
 /// in the cloud through Firebase AI Logic.
 final class HybridAI {
@@ -53,6 +61,11 @@ final class HybridAI {
   var cloudModelName = HybridAI.defaultCloudModel
 
   var isCloudConfigured: Bool { FirebaseApp.app() != nil }
+
+  var isSignedIn: Bool {
+    guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return false }
+    return !user.isAnonymous
+  }
 
   private let logger = Logger(subsystem: "com.mnemocard.app", category: "HybridAI")
 
@@ -98,6 +111,9 @@ final class HybridAI {
 
     guard isCloudConfigured else {
       throw onDeviceError ?? NoModelAvailableError(reason: onDeviceStatus.message)
+    }
+    guard isSignedIn else {
+      throw onDeviceError ?? CloudAISignInRequiredError(reason: onDeviceStatus.message)
     }
     let model = cloudModelName
     let text = try await runInCloud(prompt: prompt, instructions: instructions, model: model)

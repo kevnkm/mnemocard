@@ -16,6 +16,7 @@ import com.google.firebase.ai.OnDeviceModelStatus
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -49,10 +50,18 @@ object HybridAI {
 
     fun isConfigured(context: Context): Boolean = FirebaseApp.getApps(context).isNotEmpty()
 
+    private fun isSignedIn(): Boolean {
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        return user != null && !user.isAnonymous
+    }
+
+    private fun inferenceMode(): InferenceMode =
+        if (isSignedIn()) InferenceMode.PREFER_ON_DEVICE else InferenceMode.ONLY_ON_DEVICE
+
     private fun model(option: OnDeviceModelOption, modelName: String = cloudModelName): GenerativeModel =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = modelName,
-            onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE, modelOption = option),
+            onDeviceConfig = OnDeviceConfig(mode = inferenceMode(), modelOption = option),
         )
 
     private suspend fun status(option: OnDeviceModelOption): OnDeviceModelStatus =
