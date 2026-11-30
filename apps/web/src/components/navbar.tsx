@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { Layers, LogOut, Settings } from 'lucide-react';
+import { Layers, LogOut, Settings, Volume2, VolumeX } from 'lucide-react';
 
 import { StableLabel } from '@/components/stable-label';
 import { useI18n } from '@/i18n';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import type { AuthUser } from '@/lib/cloud-decks';
-import { signInWithGoogle, signOutWebUser, useWebStore } from '@/lib/local-store';
+import { signInWithGoogle, signOutWebUser, updateWebPreferences, useWebStore } from '@/lib/local-store';
 
 export function Navbar() {
   const location = useLocation();
   const { t } = useI18n();
-  const { authUser } = useWebStore();
+  const { authUser, preferences } = useWebStore();
   const [authBusy, setAuthBusy] = useState(false);
 
   const navItems = [
@@ -65,6 +65,19 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {/* Auto-play for the Home feed; study pages have their own toggle. */}
+          {location.pathname === '/' && (
+            <button
+              type="button"
+              onClick={() => updateWebPreferences({ autoPlayAudio: !preferences.autoPlayAudio })}
+              aria-label={t('study.autoplay')}
+              aria-pressed={preferences.autoPlayAudio}
+              title={t('study.autoplay')}
+              className="w-8 h-8 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              {preferences.autoPlayAudio ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+          )}
           <a
             href="https://github.com/kevnkm/mnemocard"
             target="_blank"

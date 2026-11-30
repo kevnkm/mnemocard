@@ -6,8 +6,6 @@ import {
   ChevronUp,
   Plus,
   RefreshCw,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import {
   buildSkimFaces,
@@ -31,7 +29,6 @@ import { buildHomeFeed, type HomeFeedItem } from '@/lib/for-you-feed';
 import {
   formatWebInterval,
   recordWebCardReview,
-  updateWebPreferences,
   useWebStore,
 } from '@/lib/local-store';
 import { AUTO_PLAY_DELAY_MS, speakField, stopWebSpeech } from '@/lib/speech';
@@ -440,25 +437,6 @@ function ForYouFeed() {
         </div>
       ) : (
         <div className="w-full max-w-md flex flex-col items-center gap-3 h-full max-h-[640px]">
-          {/* Compact Feed Header */}
-          <div className="w-full flex items-center justify-between px-1 shrink-0">
-            <span className="text-sm font-semibold">For You</span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => updateWebPreferences({ autoPlayAudio: !preferences.autoPlayAudio })}
-                title={preferences.autoPlayAudio ? 'Mute auto-play' : 'Enable auto-play'}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-              >
-                {preferences.autoPlayAudio ? (
-                  <Volume2 className="w-4 h-4" />
-                ) : (
-                  <VolumeX className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-          </div>
-
           {/* Reel Stage */}
           <div className="w-full flex-1 min-h-0 flex items-center gap-3">
             <div ref={stageRef} className="relative flex-1 h-full min-h-0">
