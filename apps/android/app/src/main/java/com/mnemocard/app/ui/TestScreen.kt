@@ -23,8 +23,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,10 +63,23 @@ import androidx.compose.ui.unit.sp
 import com.mnemocard.app.Answer
 import com.mnemocard.app.Card as Flashcard
 import com.mnemocard.app.CardLabels
+import com.mnemocard.app.CardSpeaker
+import com.mnemocard.app.CardSpeech
 import com.mnemocard.app.Deck
 import com.mnemocard.app.R
 import com.mnemocard.app.TestQuestion
+import com.mnemocard.app.HybridAI
+import com.mnemocard.app.RecallPrompt
+import com.mnemocard.app.Srs
+import com.mnemocard.app.StudyStore
+import com.mnemocard.app.gradeRecall
+import android.content.Context
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import com.mnemocard.app.isLatexLabel
+import com.mnemocard.app.rememberCardSpeaker
 
 private val Correct = Color(0xFF16A34A)
 
@@ -72,18 +87,28 @@ private enum class OptionStatus { Idle, Correct, Wrong, Dimmed }
 
 /**
  * Tests a deck one question at a time with instant feedback, then shows the score and the cards
- * to review, like the test screen in monic-app.
+ * to review.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TestScreen(deck: Deck, onBack: () -> Unit) {
     val labels = deck.labels ?: CardLabels()
     val haptics = LocalHapticFeedback.current
+    val speaker = rememberCardSpeaker()
     var questions by remember(deck.id) { mutableStateOf(TestQuestion.make(deck.cards)) }
     var index by remember(deck.id) { mutableIntStateOf(0) }
     // Whether each answered question was right.
     val results = remember(deck.id) { mutableStateMapOf<String, Boolean>() }
     var finished by remember(deck.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences("study", Context.MODE_PRIVATE) }
+    // Grade typed answers by meaning with AI, like the web test's "AI semantic grading".
+    var aiGrading by remember { mutableStateOf(prefs.getBoolean("aiGrading", true)) }
+    val aiGrades = remember(deck.id) { mutableStateMapOf<String, RecallPrompt.Grade>() }
+    // Questions whose AI grading failed, so the exact-match result stood.
+    val aiFailed = remember(deck.id) { mutableStateMapOf<String, Boolean>() }
+    var gradingId by remember(deck.id) { mutableStateOf<String?>(null) }
 
     fun grade(question: TestQuestion, correct: Boolean) {
         if (question.id in results) return
@@ -91,10 +116,50 @@ fun TestScreen(deck: Deck, onBack: () -> Unit) {
         haptics.performHapticFeedback(if (correct) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
     }
 
+    fun checkWritten(question: TestQuestion, typed: String) {
+        val answer = typed.trim()
+        if (question.id in results || gradingId != null || answer.isEmpty()) return
+        val exact = Answer.isCorrect(answer, question.card.definition)
+        // An exact match needs no model; only answers that don't match word for word go to AI.
+        if (!aiGrading || exact) {
+            grade(question, exact)
+            return
+        }
+        gradingId = question.id
+        scope.launch {
+            try {
+                val result = HybridAI.gradeRecall(context, question.card.term, question.card.definition, answer)
+                aiGrades[question.id] = result
+                grade(question, result.isCorrect)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                aiFailed[question.id] = true
+                grade(question, exact)
+            } finally {
+                gradingId = null
+            }
+        }
+    }
+
+    // Schedules each tested card's next review: Good when answered right, Again when not, like
+    // `outcomeToRating` in packages/core/src/test.ts.
+    fun recordResults() {
+        val perCard = mutableMapOf<String, Boolean>()
+        questions.forEach { q ->
+            val correct = results[q.id] ?: return@forEach
+            perCard[q.card.id] = (perCard[q.card.id] ?: true) && correct
+        }
+        perCard.forEach { (cardId, correct) ->
+            StudyStore.record(deck.id, cardId, if (correct) Srs.Rating.Good else Srs.Rating.Again)
+        }
+    }
+
     fun start(cards: List<Flashcard>) {
         questions = TestQuestion.make(cards, count = minOf(10, cards.size))
         index = 0
         results.clear()
+        aiGrades.clear()
+        aiFailed.clear()
         finished = false
     }
 
@@ -133,11 +198,30 @@ fun TestScreen(deck: Deck, onBack: () -> Unit) {
                         QuestionPage(
                             question = question,
                             labels = labels,
+                            termLang = deck.langs?.term,
+                            speaker = speaker,
                             position = index,
                             total = questions.size,
                             result = results[question.id],
+                            aiGrading = aiGrading,
+                            onAiGradingChange = {
+                                aiGrading = it
+                                prefs.edit().putBoolean("aiGrading", it).apply()
+                            },
+                            grading = gradingId == question.id,
+                            aiGrade = aiGrades[question.id],
+                            aiFailed = aiFailed[question.id] == true,
                             onAnswer = { correct -> grade(question, correct) },
-                            onNext = { if (index == questions.size - 1) finished = true else index += 1 },
+                            onWritten = { typed -> checkWritten(question, typed) },
+                            onNext = {
+                                speaker.stop()
+                                if (index == questions.size - 1) {
+                                    recordResults()
+                                    finished = true
+                                } else {
+                                    index += 1
+                                }
+                            },
                         )
                     }
                 }
@@ -150,10 +234,18 @@ fun TestScreen(deck: Deck, onBack: () -> Unit) {
 private fun QuestionPage(
     question: TestQuestion,
     labels: CardLabels,
+    termLang: String?,
+    speaker: CardSpeaker,
     position: Int,
     total: Int,
     result: Boolean?,
+    aiGrading: Boolean,
+    onAiGradingChange: (Boolean) -> Unit,
+    grading: Boolean,
+    aiGrade: RecallPrompt.Grade?,
+    aiFailed: Boolean,
     onAnswer: (Boolean) -> Unit,
+    onWritten: (String) -> Unit,
     onNext: () -> Unit,
 ) {
     val revealed = result != null
@@ -175,17 +267,52 @@ private fun QuestionPage(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    when (question.kind) {
-                        is TestQuestion.Kind.MultipleChoice -> "Choose the definition"
-                        is TestQuestion.Kind.TrueFalse -> "True or false?"
-                        TestQuestion.Kind.Written -> "Type the definition"
-                    }.uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.2.sp,
-                    color = muted,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        when (question.kind) {
+                            is TestQuestion.Kind.MultipleChoice -> "Choose the definition"
+                            is TestQuestion.Kind.TrueFalse -> "True or false?"
+                            TestQuestion.Kind.Written -> "Type the definition"
+                        }.uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.2.sp,
+                        color = muted,
+                    )
+                    if (CardSpeech.canSpeak(labels.term, question.card.term)) {
+                        val isSpeaking = speaker.speakingText == question.card.term
+                        FilledTonalIconButton(
+                            onClick = {
+                                speaker.speak(
+                                    text = question.card.term,
+                                    label = labels.term,
+                                    lang = termLang,
+                                    toggle = true,
+                                )
+                            },
+                            colors = if (isSpeaking) {
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            } else {
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_volume_up),
+                                contentDescription = if (isSpeaking) "Stop speaking" else "Speak",
+                            )
+                        }
+                    }
+                }
                 MathText(
                     question.card.term,
                     style = MaterialTheme.typography.headlineMedium,
@@ -248,20 +375,36 @@ private fun QuestionPage(
                     val focus = remember { FocusRequester() }
                     LaunchedEffect(Unit) { focus.requestFocus() }
                     fun check() {
-                        if (!revealed && typed.isNotBlank()) onAnswer(Answer.isCorrect(typed, question.card.definition))
+                        if (!revealed && !grading && typed.isNotBlank()) onWritten(typed)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!revealed && !grading) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "✨ AI semantic grading",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = muted,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(checked = aiGrading, onCheckedChange = onAiGradingChange)
+                            }
+                        }
                         OutlinedTextField(
                             value = typed,
                             onValueChange = { typed = it },
                             placeholder = { Text("Your answer") },
                             singleLine = true,
-                            enabled = !revealed,
+                            enabled = !revealed && !grading,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { check() }),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
                         )
-                        if (!revealed) {
+                        if (grading) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Text("Grading your answer…", color = muted)
+                            }
+                        } else if (!revealed) {
                             FilledTonalButton(
                                 onClick = ::check,
                                 enabled = typed.isNotBlank(),
@@ -277,6 +420,8 @@ private fun QuestionPage(
                     correct = result,
                     answer = question.card.definition,
                     isLatex = labels.definition.isLatexLabel,
+                    grade = aiGrade,
+                    note = if (aiFailed) "AI grading unavailable — fell back to exact match." else null,
                 )
             }
         }
@@ -338,7 +483,13 @@ private fun OptionRow(
 }
 
 @Composable
-private fun Feedback(correct: Boolean, answer: String, isLatex: Boolean) {
+private fun Feedback(
+    correct: Boolean,
+    answer: String,
+    isLatex: Boolean,
+    grade: RecallPrompt.Grade? = null,
+    note: String? = null,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(
             painterResource(if (correct) R.drawable.ic_check else R.drawable.ic_close),
@@ -347,13 +498,32 @@ private fun Feedback(correct: Boolean, answer: String, isLatex: Boolean) {
         )
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(if (correct) "Correct" else "Not quite", style = MaterialTheme.typography.titleMedium)
-            if (!correct) {
+            if (!correct || grade != null) {
                 MathText(
                     answer,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     isLatex = isLatex,
                 )
+            }
+            if (grade != null) {
+                Text(
+                    "AI score ${(grade.score * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(grade.feedback, style = MaterialTheme.typography.bodyMedium)
+                if (grade.memoryTip.isNotEmpty()) {
+                    Text(
+                        "💡 ${grade.memoryTip}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (note != null) {
+                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

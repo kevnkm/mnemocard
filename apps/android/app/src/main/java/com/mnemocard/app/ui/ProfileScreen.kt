@@ -1,5 +1,6 @@
 package com.mnemocard.app.ui
 
+import android.app.Activity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -19,13 +21,19 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mnemocard.app.Account
 import com.mnemocard.app.Deck
+import com.mnemocard.app.OnboardingStore
 import com.mnemocard.app.R
 
 /** Account summary plus links to the user's own content. */
@@ -48,6 +56,11 @@ fun ProfileScreen(
         else -> null
     }
 
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var authBusy by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("Profile") }) },
     ) { padding ->
@@ -64,6 +77,34 @@ fun ProfileScreen(
                 headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
                 supportingContent = subtitle?.let { { Text(it) } },
             )
+            if (OnboardingStore.isFirebaseConfigured && (account == null || account.isAnonymous)) {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            "Sign in with Google",
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    supportingContent = authError?.let { err ->
+                        { Text(err, color = MaterialTheme.colorScheme.error) }
+                    },
+                    trailingContent = if (authBusy) {
+                        { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                    } else null,
+                    modifier = Modifier.clickable(enabled = !authBusy && activity != null) {
+                        authBusy = true
+                        authError = null
+                        OnboardingStore.signInWithGoogle(
+                            activity = activity!!,
+                            onSuccess = { authBusy = false },
+                            onError = { msg ->
+                                authBusy = false
+                                authError = msg
+                            },
+                        )
+                    },
+                )
+            }
             HorizontalDivider()
             ListItem(
                 leadingContent = { Icon(painterResource(R.drawable.ic_library), contentDescription = null) },

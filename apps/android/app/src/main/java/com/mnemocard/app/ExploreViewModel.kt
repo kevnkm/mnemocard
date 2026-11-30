@@ -53,9 +53,16 @@ class ExploreViewModel : ViewModel() {
 
     val phase: Phase get() = phases[filter] ?: Phase.Loading
 
+    val latestPhase: Phase get() = phases[Filter.Latest] ?: Phase.Loading
+
     /** Loads the current filter if it hasn't been loaded yet. */
     fun start() {
         load(filter)
+    }
+
+    /** Loads the latest community decks for the For You feed if not already loaded. */
+    fun loadLatest(force: Boolean = false) {
+        load(Filter.Latest, force = force)
     }
 
     fun onQueryChange(text: String) {

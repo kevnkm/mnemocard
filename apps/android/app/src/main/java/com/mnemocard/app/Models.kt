@@ -12,20 +12,27 @@ data class Card(
     val mnemonic: String,
 ) {
     /** The sides a card steps through: the term, then the definition and notes when present. */
-    fun faces(labels: CardLabels): List<CardFace> = listOf(
-        CardFace(labels.term, term),
-        CardFace(labels.definition, definition),
-        CardFace(labels.notes, mnemonic),
+    fun faces(labels: CardLabels, langs: CardLanguages? = null): List<CardFace> = listOf(
+        CardFace(labels.term, term, langs?.term),
+        CardFace(labels.definition, definition, langs?.definition),
+        CardFace(labels.notes, mnemonic, langs?.notes),
     ).filter { it.text.isNotEmpty() }
 }
 
-class CardFace(val label: String, val text: String)
+class CardFace(val label: String, val text: String, val lang: String? = null)
 
 /** What a deck calls each side of its cards, from its field labels. */
 data class CardLabels(
     val term: String = "Term",
     val definition: String = "Definition",
     val notes: String = "Mnemonics",
+)
+
+/** Optional BCP-47 language hints per card side, from Firestore `fieldConfigs`. */
+data class CardLanguages(
+    val term: String? = null,
+    val definition: String? = null,
+    val notes: String? = null,
 )
 
 /**
@@ -52,6 +59,8 @@ data class Deck(
     val updatedAt: String = createdAt,
     /** Set for decks read from Firestore; generated decks use the default labels. */
     val labels: CardLabels? = null,
+    /** Optional per-side language hints read from Firestore `fieldConfigs`. */
+    val langs: CardLanguages? = null,
     /** The deck's emoji, for decks read from Firestore. */
     val icon: String? = null,
     /** Whether MnemoCard publishes the deck, for decks read from Firestore. */
@@ -143,6 +152,7 @@ internal fun firestoreToDeck(id: String, data: Map<String, Any?>): Deck? {
         createdAt = createdAt,
         updatedAt = data["updatedAt"] as? String ?: createdAt,
         labels = layout.labels,
+        langs = layout.langs,
         icon = (data["icon"] as? String)?.ifEmpty { null },
         isOfficial = data["isOfficial"] as? Boolean ?: false,
         cards = rawCards.mapNotNull { raw ->
@@ -209,11 +219,26 @@ private class FieldLayout(private val fields: List<Map<*, *>?>) {
         return CardFaces(term, definition, notes)
     }
 
+    val langs: CardLanguages
+        get() {
+            val notesLang = fields.indices
+                .firstOrNull { it != subject && it != target && isText(it) }
+                ?.let(::lang)
+            return CardLanguages(
+                term = lang(subject),
+                definition = lang(target),
+                notes = notesLang,
+            )
+        }
+
     private fun isText(i: Int): Boolean =
         i >= fields.size || (fields[i]?.get("type") as? String ?: "text") == "text"
 
     private fun label(i: Int): String? =
         (fields.getOrNull(i)?.get("label") as? String)?.takeIf { it.isNotEmpty() }
+
+    private fun lang(i: Int): String? =
+        (fields.getOrNull(i)?.get("lang") as? String)?.takeIf { it.isNotEmpty() }
 }
 
 private class CardFaces(val term: String, val definition: String, val notes: String)

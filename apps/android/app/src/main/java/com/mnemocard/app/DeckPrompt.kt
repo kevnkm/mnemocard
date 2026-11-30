@@ -8,10 +8,14 @@ object DeckPrompt {
         "You are MnemoCard, an expert learning-science and mnemonic tutor. " +
             "Reply with a single valid JSON object only: no markdown fences, no commentary."
 
-    fun generate(topic: String, cardCount: Int): String = """
+    fun generate(topic: String, cardCount: Int, interests: List<String> = emptyList()): String {
+        val picked = interests.map { it.trim() }.filter { it.isNotEmpty() }
+        val hooks = if (picked.isEmpty()) "Use vivid, concrete everyday imagery for memory hooks."
+        else "Personalize mnemonic hooks around these user interests when helpful: ${picked.joinToString(", ")}."
+        return """
         Generate a flashcard study deck of exactly $cardCount cards in English.
         Each card's "content" has exactly 3 entries, in this order: the term, a concise clear definition, and a one-sentence vivid mnemonic.
-        Use vivid, concrete everyday imagery for memory hooks.
+        HOOKS_LINE
         Return ONLY valid JSON matching this exact structure (no markdown fences):
         {
           "title": "Short engaging deck title",
@@ -22,8 +26,9 @@ object DeckPrompt {
         }
 
         Topic or study notes:
-        ${topic.trim()}
-    """.trimIndent()
+        TOPIC_LINE
+    """.trimIndent().replace("HOOKS_LINE", hooks).replace("TOPIC_LINE", topic.trim())
+    }
 
     class ParseException : Exception("The model's reply wasn't a valid deck. Try again.")
 

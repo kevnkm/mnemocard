@@ -44,6 +44,7 @@ import com.google.firebase.ai.OnDeviceModelStatus
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.mnemocard.app.Deck
 import com.mnemocard.app.DeckPrompt
+import com.mnemocard.app.OnboardingStore
 import com.mnemocard.app.HybridAI
 import com.mnemocard.app.HybridResponse
 import kotlinx.coroutines.launch
@@ -78,7 +79,7 @@ fun GenerateDeckScreen(initialTopic: String, onClose: () -> Unit, onAdd: (Deck) 
             try {
                 val response = HybridAI.generate(
                     context,
-                    DeckPrompt.generate(topic, cardCount),
+                    DeckPrompt.generate(topic, cardCount, OnboardingStore.profile.value.interests),
                     DeckPrompt.INSTRUCTIONS,
                 )
                 result = DeckPrompt.parse(response.text, topic) to response

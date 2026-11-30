@@ -58,4 +58,8 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(libs.junit)
+    // The Android SDK's org.json is a stub on the JVM.
+    testImplementation(libs.org.json)
 }

@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 private const val ITEMS_BEFORE_CARDS = 3
 
 /**
- * Builds a deck by hand, like the Create tab in monic-app: a title and description, then cards
+ * Builds a deck by hand: a title and description, then cards
  * with a term, definition and mnemonic. Generate with AI adds cards to the draft from a topic.
  */
 @OptIn(ExperimentalMaterial3Api::class)

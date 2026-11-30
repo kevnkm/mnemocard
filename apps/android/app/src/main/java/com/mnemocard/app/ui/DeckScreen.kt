@@ -1,11 +1,15 @@
 package com.mnemocard.app.ui
 
+import android.content.Context
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -33,17 +37,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -69,12 +78,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnemocard.app.CardFace
 import com.mnemocard.app.CardLabels
+import com.mnemocard.app.CardSpeaker
+import com.mnemocard.app.CardSpeech
 import com.mnemocard.app.Deck
+import com.mnemocard.app.KEY_AUTO_PLAY_AUDIO
 import com.mnemocard.app.R
+import com.mnemocard.app.SPEECH_PREFS_NAME
+import com.mnemocard.app.Srs
+import com.mnemocard.app.StudyStore
+import com.mnemocard.app.faces
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.collectAsState
 import com.mnemocard.app.isLatexLabel
+import com.mnemocard.app.rememberCardSpeaker
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Matches packages/core/src/skim.ts.
@@ -96,6 +116,10 @@ private class ReelState(index: Int) {
     var faceProgress by mutableFloatStateOf(0f)
     /** The face each visited card was left on, so a card keeps its face as it slides away. */
     val faceByCard = mutableStateMapOf<Int, Int>()
+    /** This session's rating for each card, by position. */
+    val ratings = mutableStateMapOf<Int, Srs.Rating>()
+    /** Slides to the next card; set by the reel once it knows its size. */
+    var advance: () -> Unit = {}
 
     var pull = 0f
     var faceAtDragStart = 0f
@@ -111,18 +135,77 @@ private class ReelState(index: Int) {
 }
 
 /**
- * Shows a deck as a reel of full-height cards, like skim mode in monic-app: drag up for the next
+ * Shows a deck as a reel of full-height cards: drag up for the next
  * card and down for the previous one, and swipe sideways or tap a side to step through a card's
- * faces (term, definition, notes).
+ * faces (term, definition, notes). Rating a card schedules its next review with FSRS and moves on;
+ * swiping moves on without rating, like skipping on the web.
  */
 @Composable
 fun DeckScreen(deck: Deck, onBack: () -> Unit) {
+    val mnemonics by StudyStore.mnemonics.collectAsState()
+    val progress by StudyStore.progress.collectAsState()
     val state = rememberSaveable(deck.id, saver = ReelState.Saver) { ReelState(0) }
     val count = deck.cards.size
+    val labels = deck.labels ?: CardLabels()
     val colors = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences(SPEECH_PREFS_NAME, Context.MODE_PRIVATE) }
+    var autoPlayAudio by remember { mutableStateOf(prefs.getBoolean(KEY_AUTO_PLAY_AUDIO, false)) }
+    val speaker = rememberCardSpeaker()
+
+    LaunchedEffect(autoPlayAudio, state.index, state.faceIndex, deck.id) {
+        if (!autoPlayAudio || state.index >= count) {
+            if (!autoPlayAudio) speaker.stop()
+            return@LaunchedEffect
+        }
+        val card = deck.cards[state.index]
+        val faces = card.faces(labels, deck.langs, mnemonics[card.id])
+        val face = faces.getOrNull(state.faceIndex) ?: return@LaunchedEffect
+        if (!CardSpeech.canSpeak(face.label, face.text)) {
+            speaker.stop()
+            return@LaunchedEffect
+        }
+        delay(120)
+        speaker.speak(face.text, face.label, face.lang, toggle = false)
+    }
+
     Scaffold(
-        topBar = { ReelTopBar(position = minOf(state.index + 1, count), count, onBack) },
+        topBar = {
+            ReelTopBar(
+                position = minOf(state.index + 1, count),
+                count = count,
+                autoPlayAudio = autoPlayAudio,
+                onToggleAutoPlay = {
+                    autoPlayAudio = !autoPlayAudio
+                    prefs.edit().putBoolean(KEY_AUTO_PLAY_AUDIO, autoPlayAudio).apply()
+                    if (!autoPlayAudio) speaker.stop()
+                },
+                onBack = {
+                    speaker.stop()
+                    onBack()
+                },
+            )
+        },
+        bottomBar = {
+            if (count > 0) {
+                val onCard = state.index < count
+                RatingBar(
+                    visible = onCard,
+                    selected = state.ratings[state.index],
+                    intervalFor = { rating ->
+                        if (onCard) Srs.intervalLabel(progress[deck.cards[state.index].id]?.item, rating) else ""
+                    },
+                    onRate = { rating ->
+                        if (state.index < count) {
+                            StudyStore.record(deck.id, deck.cards[state.index].id, rating)
+                            state.ratings[state.index] = rating
+                            state.advance()
+                        }
+                    },
+                )
+            }
+        },
         containerColor = if (dark) colors.surface else colors.surfaceContainer,
     ) { padding ->
         if (count == 0) {
@@ -132,7 +215,9 @@ fun DeckScreen(deck: Deck, onBack: () -> Unit) {
         } else {
             Reel(
                 deck = deck,
+                mnemonics = mnemonics,
                 state = state,
+                speaker = speaker,
                 cardColor = if (dark) colors.surfaceContainerHigh else colors.surfaceContainerLowest,
                 modifier = Modifier.padding(padding),
             )
@@ -141,7 +226,13 @@ fun DeckScreen(deck: Deck, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ReelTopBar(position: Int, count: Int, onBack: () -> Unit) {
+private fun ReelTopBar(
+    position: Int,
+    count: Int,
+    autoPlayAudio: Boolean,
+    onToggleAutoPlay: () -> Unit,
+    onBack: () -> Unit,
+) {
     val progress by animateFloatAsState(
         targetValue = if (count == 0) 0f else position.toFloat() / count,
         label = "progress",
@@ -176,11 +267,84 @@ private fun ReelTopBar(position: Int, count: Int, onBack: () -> Unit) {
             }
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
+        FilledTonalIconButton(
+            onClick = onToggleAutoPlay,
+            colors = if (autoPlayAudio) {
+                IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            } else {
+                IconButtonDefaults.filledTonalIconButtonColors()
+            },
+        ) {
+            Icon(
+                painterResource(if (autoPlayAudio) R.drawable.ic_volume_up else R.drawable.ic_volume_off),
+                contentDescription = if (autoPlayAudio) "Turn off auto-play audio" else "Turn on auto-play audio",
+            )
+        }
     }
 }
 
+/** Again, Hard, Good and Easy, each with the wait it would give. Hidden on the end card but keeps its space. */
 @Composable
-private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modifier) {
+private fun RatingBar(
+    visible: Boolean,
+    selected: Srs.Rating?,
+    intervalFor: (Srs.Rating) -> String,
+    onRate: (Srs.Rating) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+            .graphicsLayer { alpha = if (visible) 1f else 0f },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Srs.Rating.entries.forEach { rating ->
+            val tint = rating.tint()
+            val interval = intervalFor(rating)
+            val shape = RoundedCornerShape(16.dp)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .clip(shape)
+                    .background(if (dark) colors.surfaceContainerHigh else colors.surfaceContainerLowest)
+                    .border(1.dp, if (selected == rating) tint else colors.outlineVariant.copy(alpha = 0.6f), shape)
+                    .clickable(enabled = visible, role = Role.Button, onClickLabel = "${rating.title}, next review in $interval") {
+                        onRate(rating)
+                    }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(rating.title, color = tint, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                Text(interval, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private fun Srs.Rating.tint(): Color = when (this) {
+    Srs.Rating.Again -> Color(0xFFDC2626)
+    Srs.Rating.Hard -> Color(0xFFEA580C)
+    Srs.Rating.Good -> Color(0xFF16A34A)
+    Srs.Rating.Easy -> Color(0xFF2563EB)
+}
+
+@Composable
+private fun Reel(
+    deck: Deck,
+    mnemonics: Map<String, String>,
+    state: ReelState,
+    speaker: CardSpeaker,
+    cardColor: Color,
+    modifier: Modifier,
+) {
     val count = deck.cards.size
     val labels = deck.labels ?: CardLabels()
     val scope = rememberCoroutineScope()
@@ -189,7 +353,8 @@ private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modif
     val advance = with(density) { AdvanceDistance.toPx() }
     val flickMin = with(density) { FlickMinDistance.toPx() }
     val flickVelocity = FlickVelocityDp * density.density
-    fun faceCount(): Int = if (state.index < count) deck.cards[state.index].faces(labels).size else 0
+    fun facesAt(slot: Int) = deck.cards[slot].let { it.faces(labels, deck.langs, mnemonics[it.id]) }
+    fun faceCount(): Int = if (state.index < count) facesAt(state.index).size else 0
 
     BoxWithConstraints(
         modifier
@@ -204,6 +369,7 @@ private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modif
         fun move(step: Int) {
             val target = state.index + step
             val moving = step != 0 && target in 0..count
+            if (moving) speaker.stop()
             state.cardMotion?.cancel()
             state.cardMotion = scope.launch {
                 if (moving) {
@@ -221,6 +387,8 @@ private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modif
                 ) { value, _ -> state.offset = value }
             }
         }
+
+        state.advance = { move(1) }
 
         fun showFace(target: Int) {
             if (target != state.faceIndex) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -243,9 +411,11 @@ private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modif
         }
 
         fun restart() {
+            speaker.stop()
             state.cardMotion?.cancel()
             state.faceMotion?.cancel()
             state.faceByCard.clear()
+            state.ratings.clear()
             state.offset = 0f
             state.faceProgress = 0f
             state.index = 0
@@ -333,14 +503,24 @@ private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modif
                             .graphicsLayer { translationY = (slot - state.index) * stride + state.offset },
                     ) {
                         if (slot == count) {
-                            EndCard(count, cardColor, onRestart = ::restart)
+                            EndCard(
+                                count = count,
+                                rated = state.ratings.size,
+                                remembered = state.ratings.values.count { it.value >= Srs.Rating.Good.value },
+                                color = cardColor,
+                                onRestart = ::restart,
+                            )
                         } else {
                             ReelCard(
-                                faces = deck.cards[slot].faces(labels),
+                                faces = facesAt(slot),
                                 color = cardColor,
                                 progress = {
                                     if (slot == state.index) state.faceProgress
                                     else (state.faceByCard[slot] ?: 0).toFloat()
+                                },
+                                speakingText = if (slot == state.index) speaker.speakingText else null,
+                                onSpeak = { face ->
+                                    speaker.speak(face.text, face.label, face.lang, toggle = true)
                                 },
                             )
                         }
@@ -352,7 +532,15 @@ private fun Reel(deck: Deck, state: ReelState, cardColor: Color, modifier: Modif
 }
 
 @Composable
-private fun ReelCard(faces: List<CardFace>, color: Color, progress: () -> Float) {
+internal fun ReelCard(
+    faces: List<CardFace>,
+    color: Color,
+    progress: () -> Float,
+    speakingText: String? = null,
+    onSpeak: ((CardFace) -> Unit)? = null,
+    badge: String? = null,
+    footer: (@Composable () -> Unit)? = null,
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -361,9 +549,30 @@ private fun ReelCard(faces: List<CardFace>, color: Color, progress: () -> Float)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CardShape),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp).height(6.dp),
-            horizontalArrangement = Arrangement.End,
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (badge != null) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        badge.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(1.dp))
+            }
             if (faces.size > 1) FaceDots(faces.size, progress)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -376,11 +585,21 @@ private fun ReelCard(faces: List<CardFace>, color: Color, progress: () -> Float)
                     .graphicsLayer { translationX = -progress() * slidePx },
             ) {
                 faces.forEach { face ->
-                    FaceSlide(face, Modifier.width(slideWidth).fillMaxHeight())
+                    FaceSlide(
+                        face = face,
+                        isSpeaking = speakingText == face.text,
+                        onSpeak = onSpeak?.let { handler -> { handler(face) } },
+                        modifier = Modifier.width(slideWidth).fillMaxHeight(),
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
+        if (footer != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
+                footer()
+            }
+        }
+        Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -404,9 +623,14 @@ private fun FaceDots(count: Int, progress: () -> Float) {
 }
 
 @Composable
-private fun FaceSlide(face: CardFace, modifier: Modifier) {
+private fun FaceSlide(
+    face: CardFace,
+    isSpeaking: Boolean,
+    onSpeak: (() -> Unit)?,
+    modifier: Modifier,
+) {
     val typography = MaterialTheme.typography
-    // Smaller type for longer text, like the reel cards in monic-app.
+    // Smaller type for longer text.
     val style = when (face.text.length) {
         in 0..40 -> typography.headlineLarge
         in 41..90 -> typography.headlineSmall
@@ -433,11 +657,33 @@ private fun FaceSlide(face: CardFace, modifier: Modifier) {
             textAlign = TextAlign.Center,
             isLatex = face.label.isLatexLabel,
         )
+        if (onSpeak != null && CardSpeech.canSpeak(face.label, face.text)) {
+            Spacer(Modifier.height(20.dp))
+            FilledTonalIconButton(
+                onClick = onSpeak,
+                colors = if (isSpeaking) {
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                } else {
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_volume_up),
+                    contentDescription = if (isSpeaking) "Stop speaking" else "Speak",
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun EndCard(count: Int, color: Color, onRestart: () -> Unit) {
+private fun EndCard(count: Int, rated: Int, remembered: Int, color: Color, onRestart: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -472,6 +718,14 @@ private fun EndCard(count: Int, color: Color, onRestart: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (rated > 0) {
+            Text(
+                "You remembered $remembered of $rated rated. Each one's next review is scheduled.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         Button(onClick = onRestart) { Text("Start over") }
     }
 }

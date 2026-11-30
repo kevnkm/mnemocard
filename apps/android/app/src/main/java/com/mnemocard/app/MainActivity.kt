@@ -29,12 +29,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mnemocard.app.ui.CreateScreen
-import com.mnemocard.app.ui.DeckListScreen
 import com.mnemocard.app.ui.DeckDetailScreen
 import com.mnemocard.app.ui.DeckScreen
 import com.mnemocard.app.ui.ExploreScreen
+import com.mnemocard.app.ui.ForYouFeedScreen
 import com.mnemocard.app.ui.GenerateDeckScreen
 import com.mnemocard.app.ui.MyDecksScreen
+import com.mnemocard.app.ui.OnboardingScreen
 import com.mnemocard.app.ui.ProfileScreen
 import com.mnemocard.app.ui.TestScreen
 import com.mnemocard.app.ui.MnemoCardTheme
@@ -54,6 +55,7 @@ private fun MnemoCardApp() {
 
     val decks by DeckStore.decks.collectAsState()
     val account by DeckStore.account.collectAsState()
+    val onboarding by OnboardingStore.profile.collectAsState()
     val explore: ExploreViewModel = viewModel()
     val draft: CreateViewModel = viewModel()
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
@@ -63,6 +65,8 @@ private fun MnemoCardApp() {
     var openDeckId by rememberSaveable { mutableStateOf<String?>(null) }
     // What the open deck shows: its page, or studying or testing it from there.
     var deckMode by rememberSaveable { mutableStateOf(DeckMode.Page) }
+    // The due cards when Review was tapped, fixed so reviewing doesn't reshuffle the session.
+    var reviewCardIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     fun openDeck(deck: Deck) {
         openDeckId = deck.id
         deckMode = DeckMode.Page
@@ -77,6 +81,15 @@ private fun MnemoCardApp() {
     val tabStates = rememberSaveableStateHolder()
 
     when {
+        !onboarding.onboardingCompleted -> {
+            OnboardingScreen(
+                initialProfile = onboarding,
+                account = account,
+                onComplete = { subjectIds, motivation, dailyGoalMinutes, interests ->
+                    OnboardingStore.complete(subjectIds, motivation, dailyGoalMinutes, interests)
+                },
+            )
+        }
         generating -> {
             BackHandler { generating = false }
             GenerateDeckScreen(
@@ -97,6 +110,18 @@ private fun MnemoCardApp() {
                     onBack = { openDeckId = null },
                     onStudy = { deckMode = DeckMode.Study },
                     onTest = { deckMode = DeckMode.Test },
+                    onReviewDue = {
+                        reviewCardIds = StudyStore.progress.value.dueCards(openDeck).map { it.id }
+                        deckMode = DeckMode.Review
+                    },
+                )
+            }
+            DeckMode.Review -> {
+                BackHandler { deckMode = DeckMode.Page }
+                val byId = openDeck.cards.associateBy { it.id }
+                DeckScreen(
+                    deck = openDeck.copy(cards = reviewCardIds.mapNotNull { byId[it] }),
+                    onBack = { deckMode = DeckMode.Page },
                 )
             }
             DeckMode.Study -> {
@@ -134,11 +159,12 @@ private fun MnemoCardApp() {
                 Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
                     tabStates.SaveableStateProvider(tab.name) {
                         when (tab) {
-                            Tab.Home -> DeckListScreen(
+                            Tab.Home -> ForYouFeedScreen(
                                 decks = decks,
-                                onOpen = ::openDeck,
-                                onDelete = { DeckStore.delete(it.id) },
+                                explore = explore,
+                                onOpenDeck = ::openDeck,
                                 onCreate = { tab = Tab.Create },
+                                onExplore = { tab = Tab.Explore },
                             )
                             Tab.Explore -> ExploreScreen(explore, onOpen = ::openDeck)
                             Tab.Create -> CreateScreen(
@@ -177,4 +203,4 @@ private fun RowScope.TabItem(
 
 private enum class Tab { Home, Explore, Create, Profile }
 
-private enum class DeckMode { Page, Study, Test }
+private enum class DeckMode { Page, Study, Review, Test }

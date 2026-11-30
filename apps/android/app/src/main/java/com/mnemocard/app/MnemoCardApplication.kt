@@ -10,5 +10,7 @@ class MnemoCardApplication : Application() {
         // App Check goes first so Auth and Firestore requests carry its token.
         if (FirebaseApp.getApps(this).isNotEmpty()) installAppCheck()
         DeckStore.init(this)
+        OnboardingStore.init(this)
+        StudyStore.init(this)
     }
 }
