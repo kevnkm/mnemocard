@@ -1,19 +1,59 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MnemoCard: Mnemonic Flashcards</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Inter:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MnemoCard: Mnemonic Flashcards</title>
+  <meta name="description"
+    content="MnemoCard is a mnemonic flashcard and spaced repetition study app powered by hybrid on-device AI and FSRS scheduling." />
+  <link rel="canonical" href="https://www.mnemocard.com/" />
+
+  <!-- Favicons & App Icons -->
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="MnemoCard" />
+  <meta property="og:title" content="MnemoCard: Mnemonic Flashcards" />
+  <meta property="og:description"
+    content="MnemoCard is a local-first mnemonic flashcard and spaced repetition study app powered by hybrid on-device AI and FSRS scheduling." />
+  <meta property="og:url" content="https://www.mnemocard.com/" />
+  <meta property="og:image" content="https://www.mnemocard.com/favicon-192x192.png" />
+
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="MnemoCard: Mnemonic Flashcards" />
+  <meta name="twitter:description"
+    content="MnemoCard is a local-first mnemonic flashcard and spaced repetition study app powered by hybrid on-device AI and FSRS scheduling." />
+  <meta name="twitter:image" content="https://www.mnemocard.com/favicon-192x192.png" />
+
+  <!-- Structured Data (Google Site Name) -->
+  <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "MnemoCard",
+        "alternateName": ["MnemoCard: Mnemonic Flashcards", "mnemocard.com"],
+        "url": "https://www.mnemocard.com/"
+      }
+    </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet" />
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+
 </html>
