@@ -10,6 +10,9 @@ import androidx.lifecycle.ViewModel
 class CreateViewModel : ViewModel() {
     var title by mutableStateOf("")
     var summary by mutableStateOf("")
+    /** Where the deck is filed in the library, picked by AI generation. */
+    private var category: String? = null
+    private var subject: String? = null
     val cards = mutableStateListOf(blankCard(), blankCard())
 
     val canSave: Boolean get() = title.isNotBlank() && cards.any { it.term.isNotBlank() }
@@ -28,11 +31,15 @@ class CreateViewModel : ViewModel() {
 
     /**
      * Adds generated cards after the ones already written, dropping blank cards, and uses the
-     * generated title and description where the draft has none.
+     * generated title, description and library subject where the draft has none.
      */
     fun addGenerated(deck: Deck) {
         if (title.isBlank()) title = deck.title
         if (summary.isBlank()) summary = deck.summary
+        if (subject.isNullOrEmpty() && deck.category != null) {
+            category = deck.category
+            subject = deck.subject
+        }
         val written = cards.filterNot { it.isBlank() }
         cards.clear()
         cards += written + deck.cards
@@ -47,9 +54,19 @@ class CreateViewModel : ViewModel() {
         written.firstOrNull { it.term.isEmpty() }?.let { card ->
             return cards.indexOfFirst { it.id == card.id } + 1
         }
-        DeckStore.add(Deck(title = title.trim(), summary = summary.trim(), cards = written))
+        DeckStore.add(
+            Deck(
+                title = title.trim(),
+                summary = summary.trim(),
+                cards = written,
+                category = category,
+                subject = subject,
+            ),
+        )
         title = ""
         summary = ""
+        category = null
+        subject = null
         cards.clear()
         cards += listOf(blankCard(), blankCard())
         return null

@@ -2,6 +2,7 @@
 
 package com.mnemocard.app.ui
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,12 +78,19 @@ fun GenerateDeckScreen(initialTopic: String, onClose: () -> Unit, onAdd: (Deck) 
         error = null
         scope.launch {
             try {
-                val response = HybridAI.generate(
-                    context,
-                    DeckPrompt.generate(topic, cardCount, OnboardingStore.profile.value.interests),
-                    DeckPrompt.INSTRUCTIONS,
-                )
-                result = DeckPrompt.parse(response.text, topic) to response
+                val prompt = DeckPrompt.generate(topic, cardCount, OnboardingStore.profile.value.interests)
+                // Models, the on-device one especially, now and then reply with broken JSON or
+                // no usable cards. That rarely happens twice in a row, so ask once more.
+                for (attempt in 1..DeckPrompt.ATTEMPTS) {
+                    val response = HybridAI.generate(context, prompt, DeckPrompt.INSTRUCTIONS)
+                    try {
+                        result = DeckPrompt.parse(response.text, topic) to response
+                        break
+                    } catch (e: DeckPrompt.ParseException) {
+                        if (attempt == DeckPrompt.ATTEMPTS) throw e
+                        Log.w("GenerateDeck", "Deck reply $attempt of ${DeckPrompt.ATTEMPTS} was unusable", e)
+                    }
+                }
             } catch (e: Exception) {
                 error = e.message ?: "Generation failed."
             } finally {
@@ -184,6 +192,13 @@ fun GenerateDeckScreen(initialTopic: String, onClose: () -> Unit, onAdd: (Deck) 
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                DeckPrompt.blankNotice(deck.cards)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 deck.cards.forEach { card ->
                     Column(Modifier.padding(vertical = 4.dp)) {
                         Text(card.term, fontWeight = FontWeight.SemiBold)

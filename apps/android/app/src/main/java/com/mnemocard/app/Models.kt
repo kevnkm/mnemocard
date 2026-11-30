@@ -54,6 +54,10 @@ data class Deck(
     val title: String,
     val summary: String,
     val cards: List<Card>,
+    /** The library category id (`LIBRARY_CATEGORIES` in packages/core); null means "other". */
+    val category: String? = null,
+    /** One of the category's subject ids; null or "" when none fits. */
+    val subject: String? = null,
     /** ISO 8601 strings, matching the web app's StudyDeck. */
     val createdAt: String = Instant.now().toString(),
     val updatedAt: String = createdAt,
@@ -73,6 +77,8 @@ internal fun Deck.toJson(): JSONObject = JSONObject()
     .put("id", id)
     .put("title", title)
     .put("summary", summary)
+    .put("category", category)
+    .put("subject", subject)
     .put("createdAt", createdAt)
     .put("updatedAt", updatedAt)
     .put(
@@ -93,6 +99,8 @@ internal fun JSONObject.toDeck(): Deck {
         id = getString("id"),
         title = getString("title"),
         summary = optString("summary"),
+        category = optString("category").ifEmpty { null },
+        subject = optString("subject").ifEmpty { null },
         createdAt = createdAt,
         updatedAt = optString("updatedAt").ifEmpty { createdAt },
         cards = (0 until cards.length()).map { i ->
@@ -115,9 +123,9 @@ internal fun Deck.toFirestore(): Map<String, Any?> = mapOf(
     "description" to summary,
     "icon" to "🧠",
     "color" to "#FF7060",
-    "category" to "other",
-    "subject" to "general",
-    "tags" to listOf("other"),
+    "category" to (category ?: "other"),
+    "subject" to (subject ?: ""),
+    "tags" to listOf(category ?: "other"),
     "fieldConfigs" to listOf(
         mapOf("label" to "term", "type" to "text", "lang" to "en", "role" to "subject"),
         mapOf("label" to "definition", "type" to "text", "lang" to "en", "role" to "target"),
@@ -149,6 +157,8 @@ internal fun firestoreToDeck(id: String, data: Map<String, Any?>): Deck? {
         id = id,
         title = title,
         summary = data["description"] as? String ?: "",
+        category = data["category"] as? String,
+        subject = data["subject"] as? String,
         createdAt = createdAt,
         updatedAt = data["updatedAt"] as? String ?: createdAt,
         labels = layout.labels,

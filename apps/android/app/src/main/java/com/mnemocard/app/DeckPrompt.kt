@@ -8,26 +8,42 @@ object DeckPrompt {
         "You are MnemoCard, an expert learning-science and mnemonic tutor. " +
             "Reply with a single valid JSON object only: no markdown fences, no commentary."
 
+    /** Requests per generation: the first, plus one more if its reply is unusable. */
+    const val ATTEMPTS = 2
+
     fun generate(topic: String, cardCount: Int, interests: List<String> = emptyList()): String {
         val picked = interests.map { it.trim() }.filter { it.isNotEmpty() }
         val hooks = if (picked.isEmpty()) "Use vivid, concrete everyday imagery for memory hooks."
         else "Personalize mnemonic hooks around these user interests when helpful: ${picked.joinToString(", ")}."
-        return """
-        Generate a flashcard study deck of exactly $cardCount cards in English.
-        Each card's "content" has exactly 3 entries, in this order: the term, a concise clear definition, and a one-sentence vivid mnemonic.
-        HOOKS_LINE
-        Return ONLY valid JSON matching this exact structure (no markdown fences):
-        {
-          "title": "Short engaging deck title",
-          "description": "One-sentence summary of what the deck teaches",
-          "cards": [
-            { "content": ["Term", "Definition", "Mnemonic"] }
-          ]
-        }
-
-        Topic or study notes:
-        TOPIC_LINE
-    """.trimIndent().replace("HOOKS_LINE", hooks).replace("TOPIC_LINE", topic.trim())
+        val library = OnboardingCatalog.subjectCategories.map { "- ${it.id}: ${it.subjects.joinToString(", ")}" }
+        // Without the rules, models pack a definition and a memory hook into the term
+        // ("Tempo: Speed [like running]") or write the definition as a mnemonic.
+        val lines = listOf(
+            "Generate a flashcard study deck of exactly $cardCount cards in English.",
+            "Each card's \"content\" has exactly 3 entries, in this order: the term, a concise clear definition, and a one-sentence vivid mnemonic.",
+            "Rules:",
+            "- Each entry holds only what it describes, as plain text with no brackets, labels, markdown or notes meant for another entry.",
+            "- The term holds only the term itself, with no definition or explanation.",
+            "- Memory hooks, imagery and analogies go only in the mnemonic; the definition states facts plainly.",
+            hooks,
+            "Pick \"category\" and \"subject\" from this library (category: its subjects), using the ids exactly as written:",
+        ) + library + listOf(
+            "If no subject fits, set \"subject\" to \"\" and \"category\" to the closest category, or \"other\".",
+            "Return ONLY valid JSON matching this exact structure (no markdown fences):",
+            "{",
+            "  \"title\": \"Short engaging deck title\",",
+            "  \"description\": \"One-sentence summary of what the deck teaches\",",
+            "  \"category\": \"<category id>\",",
+            "  \"subject\": \"<subject id, or empty>\",",
+            "  \"cards\": [",
+            "    { \"content\": [\"Term\", \"Definition\", \"Mnemonic\"] }",
+            "  ]",
+            "}",
+            "",
+            "Topic or study notes:",
+            topic.trim(),
+        )
+        return lines.joinToString("\n")
     }
 
     class ParseException : Exception("The model's reply wasn't a valid deck. Try again.")
@@ -52,10 +68,53 @@ object DeckPrompt {
         }
         if (cards.isEmpty()) throw ParseException()
 
+        val placement = placeInLibrary(json.optString("category"), json.optString("subject"))
         return Deck(
             title = json.optString("title").trim().ifEmpty { topic },
             summary = json.optString("description").trim(),
             cards = cards,
+            category = placement?.first ?: "other",
+            subject = placement?.second ?: "",
         )
+    }
+
+    /**
+     * Says which sides the generated cards left blank, e.g. "Left blank: Mnemonic (2 of 5 cards).",
+     * or null when every card is complete.
+     */
+    fun blankNotice(cards: List<Card>): String? {
+        val blanks = listOf(
+            "Definition" to cards.count { it.definition.isEmpty() },
+            "Mnemonic" to cards.count { it.mnemonic.isEmpty() },
+        )
+            .filter { it.second > 0 }
+            .map { (name, count) -> if (count == cards.size) name else "$name ($count of ${cards.size} cards)" }
+        return if (blanks.isEmpty()) null else "Left blank: ${blanks.joinToString(", ")}."
+    }
+
+    // Library placement, as `normalizeGeneratedDeck` does on the web.
+
+    /** A library id as a model might write it: "Music Theory", "music_theory", "Other > Music Theory" → "music-theory". */
+    fun libraryId(value: String?): String {
+        if (value == null) return ""
+        val last = value.split('>', '›', '/').last()
+        return last.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+    }
+
+    /**
+     * Matches what the model wrote to the library's own ids, as (category, subject). A known
+     * subject decides the category, even one written in the category field; otherwise a known
+     * category is kept with no subject.
+     */
+    fun placeInLibrary(category: String?, subject: String?): Pair<String, String>? {
+        val catalog = OnboardingCatalog.subjectCategories
+        for (value in listOf(subject, category)) {
+            val id = libraryId(value)
+            if (id.isEmpty()) continue
+            catalog.firstOrNull { id in it.subjects }?.let { return it.id to id }
+        }
+        val id = libraryId(category)
+        if (id.isEmpty()) return null
+        return catalog.firstOrNull { it.id == id || libraryId(it.label) == id }?.let { it.id to "" }
     }
 }
