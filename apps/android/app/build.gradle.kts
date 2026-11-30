@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.firebase.config)
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.storage)
     debugImplementation(libs.firebase.appcheck.debug)
 
     implementation(platform(libs.compose.bom))

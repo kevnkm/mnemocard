@@ -77,12 +77,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnemocard.app.CardFace
+import com.mnemocard.app.CardFaceKind
 import com.mnemocard.app.CardLabels
 import com.mnemocard.app.CardSpeaker
 import com.mnemocard.app.CardSpeech
 import com.mnemocard.app.Deck
 import com.mnemocard.app.KEY_AUTO_PLAY_AUDIO
 import com.mnemocard.app.R
+import com.mnemocard.app.RemoteImage
 import com.mnemocard.app.ScrollSettings
 import com.mnemocard.app.SPEECH_PREFS_NAME
 import com.mnemocard.app.Srs
@@ -163,12 +165,12 @@ fun DeckScreen(deck: Deck, onBack: () -> Unit) {
         val card = deck.cards[state.index]
         val faces = card.faces(labels, deck.langs, mnemonics[card.id])
         val face = faces.getOrNull(state.faceIndex) ?: return@LaunchedEffect
-        if (!CardSpeech.canSpeak(face.label, face.text)) {
+        if (!CardSpeech.canSpeak(face)) {
             speaker.stop()
             return@LaunchedEffect
         }
         delay(120)
-        speaker.speak(face.text, face.label, face.lang, toggle = false)
+        speaker.speak(face, toggle = false)
     }
 
     Scaffold(
@@ -523,7 +525,7 @@ private fun Reel(
                                 },
                                 speakingText = if (slot == state.index) speaker.speakingText else null,
                                 onSpeak = { face ->
-                                    speaker.speak(face.text, face.label, face.lang, toggle = true)
+                                    speaker.speak(face, toggle = true)
                                 },
                             )
                         }
@@ -653,33 +655,66 @@ private fun FaceSlide(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(14.dp))
-        MathText(
-            face.text,
-            style = style,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            isLatex = face.label.isLatexLabel,
-        )
-        if (onSpeak != null && CardSpeech.canSpeak(face.label, face.text)) {
-            Spacer(Modifier.height(20.dp))
-            FilledTonalIconButton(
-                onClick = onSpeak,
-                colors = if (isSpeaking) {
-                    IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                } else {
-                    IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_volume_up),
-                    contentDescription = if (isSpeaking) "Stop speaking" else "Speak",
+        when (face.kind) {
+            CardFaceKind.IMAGE -> {
+                RemoteImage(
+                    url = face.text,
+                    contentDescription = face.label,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .clip(RoundedCornerShape(16.dp)),
                 )
+            }
+            CardFaceKind.AUDIO -> {
+                if (onSpeak != null) {
+                    FilledTonalIconButton(
+                        onClick = onSpeak,
+                        modifier = Modifier.size(84.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Icon(
+                            painterResource(if (isSpeaking) R.drawable.ic_volume_up else R.drawable.ic_play),
+                            contentDescription = if (isSpeaking) "Stop audio" else "Play audio",
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+            }
+            CardFaceKind.TEXT -> {
+                MathText(
+                    face.text,
+                    style = style,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    isLatex = face.label.isLatexLabel,
+                )
+                if (onSpeak != null && CardSpeech.canSpeak(face)) {
+                    Spacer(Modifier.height(20.dp))
+                    FilledTonalIconButton(
+                        onClick = onSpeak,
+                        colors = if (isSpeaking) {
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_volume_up),
+                            contentDescription = if (isSpeaking) "Stop speaking" else "Speak",
+                        )
+                    }
+                }
             }
         }
     }

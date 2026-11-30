@@ -1,6 +1,7 @@
 package com.mnemocard.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,7 +57,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import com.mnemocard.app.RemoteImage
+import com.mnemocard.app.rememberCardSpeaker
 import kotlinx.coroutines.launch
 
 /**
@@ -75,6 +80,7 @@ fun DeckDetailScreen(
     val progress by StudyStore.progress.collectAsState()
     val mnemonics by StudyStore.mnemonics.collectAsState()
     val dueCount = progress.dueCards(deck).size
+    val speaker = rememberCardSpeaker()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -107,7 +113,15 @@ fun DeckDetailScreen(
                 )
             }
             // Positions as keys: nothing guarantees card ids are unique within a deck.
-            items(deck.cards) { CardTile(it, deck.labels ?: CardLabels(), mnemonics[it.id]) }
+            items(deck.cards) { card ->
+                CardTile(
+                    card = card,
+                    labels = deck.labels ?: CardLabels(),
+                    personal = mnemonics[card.id],
+                    playingAudioUrl = speaker.speakingText,
+                    onToggleAudio = { url -> speaker.playAudio(url, toggle = true) },
+                )
+            }
         }
     }
 }
@@ -177,7 +191,13 @@ private fun Header(
 }
 
 @Composable
-private fun CardTile(card: Flashcard, labels: CardLabels, personal: String?) {
+private fun CardTile(
+    card: Flashcard,
+    labels: CardLabels,
+    personal: String?,
+    playingAudioUrl: String?,
+    onToggleAudio: (String) -> Unit,
+) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -203,12 +223,51 @@ private fun CardTile(card: Flashcard, labels: CardLabels, personal: String?) {
     }
     OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MathText(
-                card.term,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                isLatex = labels.term.isLatexLabel,
-            )
+            if (card.term.isNotEmpty()) {
+                MathText(
+                    card.term,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    isLatex = labels.term.isLatexLabel,
+                )
+            }
+            if (!card.imageUrl.isNullOrEmpty()) {
+                RemoteImage(
+                    url = card.imageUrl,
+                    contentDescription = "Card image",
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            }
+            if (!card.audioUrl.isNullOrEmpty()) {
+                val isPlaying = playingAudioUrl == card.audioUrl
+                Row(
+                    Modifier
+                        .padding(top = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable { onToggleAudio(card.audioUrl) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(if (isPlaying) R.drawable.ic_volume_up else R.drawable.ic_play),
+                        contentDescription = if (isPlaying) "Stop audio" else "Play audio",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        if (isPlaying) "Stop audio" else "Play audio",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
             if (card.definition.isNotEmpty()) {
                 MathText(
                     card.definition,

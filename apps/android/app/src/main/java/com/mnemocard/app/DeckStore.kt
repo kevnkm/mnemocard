@@ -6,9 +6,12 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +26,9 @@ import org.json.JSONArray
  * `mergeRemoteDecks` in packages/core/src/deck-sync.ts.
  */
 object DeckStore {
+    const val MAX_DECKS = 3
+    const val MAX_CARDS_PER_DECK = 100
+
     private const val TAG = "DeckStore"
     private lateinit var file: File
     private val _decks = MutableStateFlow<List<Deck>>(emptyList())
@@ -33,6 +39,7 @@ object DeckStore {
     val account: StateFlow<Account?> = _account.asStateFlow()
 
     private var userDecks: CollectionReference? = null
+    private var userQuota: DocumentReference? = null
     private var listener: ListenerRegistration? = null
     private var uid: String? = null
     private var serverSynced = false
@@ -55,8 +62,12 @@ object DeckStore {
     fun delete(deckId: String) {
         _decks.update { decks -> decks.filterNot { it.id == deckId } }
         saveLocal()
-        userDecks?.document(deckId)?.delete()
-            ?.addOnFailureListener { Log.w(TAG, "Deleting a deck failed", it) }
+        val decksCol = userDecks ?: return
+        val quotaDoc = userQuota ?: return
+        Firebase.firestore.batch().apply {
+            delete(decksCol.document(deckId))
+            set(quotaDoc, mapOf("deckIds" to FieldValue.arrayRemove(deckId)), SetOptions.merge())
+        }.commit().addOnFailureListener { Log.w(TAG, "Deleting a deck failed", it) }
     }
 
     private fun startCloudSync() {
@@ -78,8 +89,10 @@ object DeckStore {
         this.uid = uid
         listener?.remove()
         serverSynced = false
-        val collection = Firebase.firestore.collection("users").document(uid).collection("decks")
+        val userDoc = Firebase.firestore.collection("users").document(uid)
+        val collection = userDoc.collection("decks")
         userDecks = collection
+        userQuota = userDoc.collection("meta").document("quota")
         listener = collection.orderBy("createdAt", Query.Direction.DESCENDING)
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (snapshot == null) {
@@ -121,8 +134,12 @@ object DeckStore {
 
     private fun upload(deck: Deck) {
         // Before sign-in finishes, the first server snapshot uploads it instead.
-        userDecks?.document(deck.id)?.set(deck.toFirestore())
-            ?.addOnFailureListener { Log.w(TAG, "Saving a deck failed", it) }
+        val decksCol = userDecks ?: return
+        val quotaDoc = userQuota ?: return
+        Firebase.firestore.batch().apply {
+            set(decksCol.document(deck.id), deck.toFirestore())
+            set(quotaDoc, mapOf("deckIds" to FieldValue.arrayUnion(deck.id)), SetOptions.merge())
+        }.commit().addOnFailureListener { Log.w(TAG, "Saving a deck failed", it) }
     }
 
     private fun saveLocal() {

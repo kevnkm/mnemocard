@@ -5,21 +5,32 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class CardFaceKind { TEXT, IMAGE, AUDIO }
+
 data class Card(
     val id: String = UUID.randomUUID().toString(),
     val term: String,
     val definition: String,
     val mnemonic: String,
+    val imageUrl: String? = null,
+    val audioUrl: String? = null,
 ) {
-    /** The sides a card steps through: the term, then the definition and notes when present. */
-    fun faces(labels: CardLabels, langs: CardLanguages? = null): List<CardFace> = listOf(
-        CardFace(labels.term, term, langs?.term),
-        CardFace(labels.definition, definition, langs?.definition),
-        CardFace(labels.notes, mnemonic, langs?.notes),
-    ).filter { it.text.isNotEmpty() }
+    /** The sides a card steps through: term, optional image/audio, then definition and notes. */
+    fun faces(labels: CardLabels, langs: CardLanguages? = null): List<CardFace> = buildList {
+        if (term.isNotEmpty()) add(CardFace(labels.term, term, langs?.term, CardFaceKind.TEXT))
+        if (!imageUrl.isNullOrEmpty()) add(CardFace("Image", imageUrl, null, CardFaceKind.IMAGE))
+        if (!audioUrl.isNullOrEmpty()) add(CardFace("Audio", audioUrl, null, CardFaceKind.AUDIO))
+        if (definition.isNotEmpty()) add(CardFace(labels.definition, definition, langs?.definition, CardFaceKind.TEXT))
+        if (mnemonic.isNotEmpty()) add(CardFace(labels.notes, mnemonic, langs?.notes, CardFaceKind.TEXT))
+    }
 }
 
-class CardFace(val label: String, val text: String, val lang: String? = null)
+class CardFace(
+    val label: String,
+    val text: String,
+    val lang: String? = null,
+    val kind: CardFaceKind = CardFaceKind.TEXT,
+)
 
 /** What a deck calls each side of its cards, from its field labels. */
 data class CardLabels(
@@ -89,6 +100,8 @@ internal fun Deck.toJson(): JSONObject = JSONObject()
                 .put("term", it.term)
                 .put("definition", it.definition)
                 .put("mnemonic", it.mnemonic)
+                .put("imageUrl", it.imageUrl)
+                .put("audioUrl", it.audioUrl)
         }),
     )
 
@@ -110,43 +123,59 @@ internal fun JSONObject.toDeck(): Deck {
                 term = card.getString("term"),
                 definition = card.optString("definition"),
                 mnemonic = card.optString("mnemonic"),
+                imageUrl = card.optString("imageUrl").ifEmpty { null },
+                audioUrl = card.optString("audioUrl").ifEmpty { null },
             )
         },
     )
 }
 
 // Firestore format: the StudyDeck shape from packages/core/src/types.ts,
-// with cards as [term, definition, mnemonic].
+// with cards as [term, definition, mnemonic] plus optional image/audio columns.
 
-internal fun Deck.toFirestore(): Map<String, Any?> = mapOf(
-    "title" to title,
-    "description" to summary,
-    "icon" to "🧠",
-    "color" to "#FF7060",
-    "category" to (category ?: "other"),
-    "subject" to (subject ?: ""),
-    "tags" to listOf(category ?: "other"),
-    "fieldConfigs" to listOf(
-        mapOf("label" to "term", "type" to "text", "lang" to "en", "role" to "subject"),
-        mapOf("label" to "definition", "type" to "text", "lang" to "en", "role" to "target"),
-        mapOf("label" to "mnemonics", "type" to "text", "lang" to "en", "role" to "none"),
-    ),
-    "cards" to cards.mapIndexed { index, card ->
-        mapOf(
-            "id" to card.id,
-            "deckId" to id,
-            "content" to listOf(card.term, card.definition, card.mnemonic),
-            "orderIndex" to index,
-            "mnemonic" to null,
-            "createdAt" to createdAt,
-            "updatedAt" to updatedAt,
-        )
-    },
-    "isOfficial" to false,
-    "inMyDecks" to true,
-    "createdAt" to createdAt,
-    "updatedAt" to updatedAt,
-)
+internal fun Deck.toFirestore(): Map<String, Any?> {
+    val hasImage = cards.any { !it.imageUrl.isNullOrEmpty() }
+    val hasAudio = cards.any { !it.audioUrl.isNullOrEmpty() }
+    val fieldConfigs = buildList {
+        add(mapOf("label" to "term", "type" to "text", "lang" to "en", "role" to "subject"))
+        add(mapOf("label" to "definition", "type" to "text", "lang" to "en", "role" to "target"))
+        add(mapOf("label" to "mnemonics", "type" to "text", "lang" to "en", "role" to "none"))
+        if (hasImage) add(mapOf("label" to "image", "type" to "image", "lang" to "en", "role" to "none"))
+        if (hasAudio) add(mapOf("label" to "audio", "type" to "audio", "lang" to "en", "role" to "none"))
+    }
+    return mapOf(
+        "title" to title,
+        "description" to summary,
+        "icon" to "🧠",
+        "color" to "#FF7060",
+        "category" to (category ?: "other"),
+        "subject" to (subject ?: ""),
+        "tags" to listOf(category ?: "other"),
+        "fieldConfigs" to fieldConfigs,
+        "cards" to cards.mapIndexed { index, card ->
+            val content = buildList {
+                add(card.term)
+                add(card.definition)
+                add(card.mnemonic)
+                if (hasImage) add(card.imageUrl ?: "")
+                if (hasAudio) add(card.audioUrl ?: "")
+            }
+            mapOf(
+                "id" to card.id,
+                "deckId" to id,
+                "content" to content,
+                "orderIndex" to index,
+                "mnemonic" to null,
+                "createdAt" to createdAt,
+                "updatedAt" to updatedAt,
+            )
+        },
+        "isOfficial" to false,
+        "inMyDecks" to true,
+        "createdAt" to createdAt,
+        "updatedAt" to updatedAt,
+    )
+}
 
 internal fun firestoreToDeck(id: String, data: Map<String, Any?>): Deck? {
     val title = data["title"] as? String ?: return null
@@ -174,6 +203,8 @@ internal fun firestoreToDeck(id: String, data: Map<String, Any?>): Deck? {
                 term = faces.term,
                 definition = faces.definition,
                 mnemonic = faces.notes,
+                imageUrl = faces.imageUrl,
+                audioUrl = faces.audioUrl,
             )
         },
     )
@@ -181,9 +212,8 @@ internal fun firestoreToDeck(id: String, data: Map<String, Any?>): Deck? {
 
 /**
  * Which of a deck's fields hold each card's term (the `subject` field), definition (the
- * `target` field) and notes (the other fields, one per line), like `buildSkimFaces` in
- * packages/core/src/skim.ts. Image, audio and video fields are skipped because the app only
- * shows text.
+ * `target` field), notes (other text fields), and optional image/audio URLs, like
+ * `buildSkimFaces` in packages/core/src/skim.ts.
  */
 private class FieldLayout(private val fields: List<Map<*, *>?>) {
     private val subject: Int
@@ -213,8 +243,15 @@ private class FieldLayout(private val fields: List<Map<*, *>?>) {
         }
 
     fun faces(content: List<String>): CardFaces? {
-        val text = List(maxOf(fields.size, content.size, 2)) { i ->
+        val count = maxOf(fields.size, content.size, 2)
+        val text = List(count) { i ->
             if (isText(i)) content.getOrElse(i) { "" }.trim() else ""
+        }
+        val imageUrl = (0 until count).firstNotNullOfOrNull { i ->
+            if (fieldType(i) == "image") content.getOrElse(i) { "" }.trim().ifEmpty { null } else null
+        }
+        val audioUrl = (0 until count).firstNotNullOfOrNull { i ->
+            if (fieldType(i) == "audio") content.getOrElse(i) { "" }.trim().ifEmpty { null } else null
         }
         var term = text[subject]
         var definition = text[target]
@@ -222,11 +259,11 @@ private class FieldLayout(private val fields: List<Map<*, *>?>) {
             term = definition
             definition = ""
         }
-        if (term.isEmpty()) return null
+        if (term.isEmpty() && imageUrl == null && audioUrl == null) return null
         val notes = text.indices
             .filter { it != subject && it != target && text[it].isNotEmpty() }
             .joinToString("\n") { text[it] }
-        return CardFaces(term, definition, notes)
+        return CardFaces(term, definition, notes, imageUrl, audioUrl)
     }
 
     val langs: CardLanguages
@@ -241,8 +278,10 @@ private class FieldLayout(private val fields: List<Map<*, *>?>) {
             )
         }
 
-    private fun isText(i: Int): Boolean =
-        i >= fields.size || (fields[i]?.get("type") as? String ?: "text") == "text"
+    private fun fieldType(i: Int): String =
+        if (i >= fields.size) "text" else (fields[i]?.get("type") as? String ?: "text")
+
+    private fun isText(i: Int): Boolean = fieldType(i) == "text"
 
     private fun label(i: Int): String? =
         (fields.getOrNull(i)?.get("label") as? String)?.takeIf { it.isNotEmpty() }
@@ -251,4 +290,10 @@ private class FieldLayout(private val fields: List<Map<*, *>?>) {
         (fields.getOrNull(i)?.get("lang") as? String)?.takeIf { it.isNotEmpty() }
 }
 
-private class CardFaces(val term: String, val definition: String, val notes: String)
+private class CardFaces(
+    val term: String,
+    val definition: String,
+    val notes: String,
+    val imageUrl: String?,
+    val audioUrl: String?,
+)

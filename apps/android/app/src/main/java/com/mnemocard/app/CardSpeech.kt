@@ -1,6 +1,8 @@
 package com.mnemocard.app
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -72,10 +74,16 @@ object CardSpeech {
         "\\log" to " log ", "\\ln" to " natural log ",
     )
 
-    /** Whether a card side has anything worth reading aloud. */
+    /** Whether a card side has anything worth reading aloud or playing. */
     fun canSpeak(label: String, text: String): Boolean {
         if (label.lowercase() in silentLabels) return false
         return cleanForSpeech(text, label).isNotEmpty()
+    }
+
+    fun canSpeak(face: CardFace): Boolean = when (face.kind) {
+        CardFaceKind.IMAGE -> false
+        CardFaceKind.AUDIO -> face.text.isNotBlank()
+        CardFaceKind.TEXT -> canSpeak(face.label, face.text)
     }
 
     /**
@@ -199,6 +207,7 @@ class CardSpeaker(context: Context) {
     private var disposed = false
     private var pending: PendingSpeech? = null
     private var tts: TextToSpeech? = null
+    private var mediaPlayer: MediaPlayer? = null
 
     private data class PendingSpeech(
         val rawText: String,
@@ -243,6 +252,57 @@ class CardSpeaker(context: Context) {
         }
     }
 
+    fun speak(face: CardFace, toggle: Boolean = true) {
+        when (face.kind) {
+            CardFaceKind.IMAGE -> stop()
+            CardFaceKind.AUDIO -> playAudio(face.text, toggle)
+            CardFaceKind.TEXT -> speak(face.text, face.label, face.lang, toggle)
+        }
+    }
+
+    fun playAudio(url: String, toggle: Boolean = true) {
+        if (disposed) return
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            stop()
+            return
+        }
+        if (toggle && speakingText == trimmed) {
+            stop()
+            return
+        }
+        stop()
+        speakingText = trimmed
+        val player = MediaPlayer()
+        mediaPlayer = player
+        runCatching {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build(),
+            )
+            player.setDataSource(trimmed)
+            player.setOnPreparedListener { mp ->
+                if (mediaPlayer === mp && !disposed) mp.start() else releasePlayer(mp)
+            }
+            player.setOnCompletionListener { mp ->
+                mainHandler.post {
+                    if (mediaPlayer === mp) stop()
+                }
+            }
+            player.setOnErrorListener { mp, _, _ ->
+                mainHandler.post {
+                    if (mediaPlayer === mp) stop()
+                }
+                true
+            }
+            player.prepareAsync()
+        }.onFailure {
+            stop()
+        }
+    }
+
     fun speak(text: String, label: String, lang: String? = null, toggle: Boolean = true) {
         if (disposed) return
         val spoken = CardSpeech.cleanForSpeech(text, label)
@@ -254,6 +314,7 @@ class CardSpeaker(context: Context) {
             stop()
             return
         }
+        stopAudioPlayer()
 
         val request = PendingSpeech(
             rawText = text,
@@ -273,6 +334,7 @@ class CardSpeaker(context: Context) {
         activeUtteranceId = null
         speakingText = null
         tts?.stop()
+        stopAudioPlayer()
     }
 
     fun shutdown() {
@@ -283,6 +345,18 @@ class CardSpeaker(context: Context) {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        stopAudioPlayer()
+    }
+
+    private fun stopAudioPlayer() {
+        val player = mediaPlayer
+        mediaPlayer = null
+        if (player != null) releasePlayer(player)
+    }
+
+    private fun releasePlayer(player: MediaPlayer) {
+        runCatching { if (player.isPlaying) player.stop() }
+        runCatching { player.release() }
     }
 
     private fun execute(request: PendingSpeech) {

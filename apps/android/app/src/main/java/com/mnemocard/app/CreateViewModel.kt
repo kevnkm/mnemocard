@@ -14,13 +14,28 @@ class CreateViewModel : ViewModel() {
     private var category: String? = null
     private var subject: String? = null
     val cards = mutableStateListOf(blankCard(), blankCard())
+    private val busyCards = mutableStateListOf<String>()
 
-    val canSave: Boolean get() = title.isNotBlank() && cards.any { it.term.isNotBlank() }
+    val canSave: Boolean
+        get() = busyCards.isEmpty() &&
+            DeckStore.decks.value.size < DeckStore.MAX_DECKS &&
+            cards.count { !it.isBlank() } <= DeckStore.MAX_CARDS_PER_DECK &&
+            title.isNotBlank() &&
+            cards.any { it.term.isNotBlank() }
+
+    fun setCardBusy(id: String, busy: Boolean) {
+        if (busy) {
+            if (id !in busyCards) busyCards += id
+        } else {
+            busyCards.remove(id)
+        }
+    }
 
     /** Adds an empty card and returns its id. */
     fun addCard(): String = blankCard().also { cards += it }.id
 
     fun removeCard(id: String) {
+        busyCards.remove(id)
         cards.removeAll { it.id == id }
     }
 
@@ -75,7 +90,13 @@ class CreateViewModel : ViewModel() {
 
 private fun blankCard() = Card(term = "", definition = "", mnemonic = "")
 
-private fun Card.isBlank() = term.isBlank() && definition.isBlank() && mnemonic.isBlank()
+private fun Card.isBlank() =
+    term.isBlank() && definition.isBlank() && mnemonic.isBlank() && imageUrl.isNullOrBlank() && audioUrl.isNullOrBlank()
 
-private fun Card.trimmed() =
-    copy(term = term.trim(), definition = definition.trim(), mnemonic = mnemonic.trim())
+private fun Card.trimmed() = copy(
+    term = term.trim(),
+    definition = definition.trim(),
+    mnemonic = mnemonic.trim(),
+    imageUrl = imageUrl?.trim()?.ifEmpty { null },
+    audioUrl = audioUrl?.trim()?.ifEmpty { null },
+)

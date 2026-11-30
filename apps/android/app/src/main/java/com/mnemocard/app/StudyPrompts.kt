@@ -48,10 +48,14 @@ object MnemonicPrompt {
         val picked = interests.map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_INTERESTS)
         return listOf(
             "Write one vivid, memorable mnemonic in $language that links the term to its meaning.",
-            if (picked.isEmpty()) "Use vivid, concrete everyday imagery."
-            else "Build the image around one of the learner's interests: ${picked.joinToString(", ")}.",
-            "Use a sound-alike, story, acronym or analogy, whichever fits best. " +
-                "Keep it to one or two sentences and keep the facts accurate.",
+            if (picked.isEmpty()) {
+                "Use vivid, concrete everyday imagery. Use a sound-alike, story, acronym or analogy, whichever fits best."
+            } else {
+                "Set it in a scene from one of the learner's interests: ${picked.joinToString(", ")}. " +
+                    "A sound-alike, story, acronym or analogy can carry it, whichever fits best, " +
+                    "but the scene must come from an interest."
+            },
+            "Keep it to one or two sentences and keep the facts accurate.",
             "Term: $term",
             "Meaning: $definition",
             "Return ONLY valid JSON:",

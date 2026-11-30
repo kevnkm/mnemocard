@@ -542,7 +542,7 @@ private fun FeedReel(
                                 },
                                 speakingText = if (slot == state.index) speaker.speakingText else null,
                                 onSpeak = { face ->
-                                    speaker.speak(face.text, face.label, face.lang, toggle = true)
+                                    speaker.speak(face, toggle = true)
                                 },
                                 badge = item.source.badge,
                                 footer = {
