@@ -502,17 +502,13 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                 type="button"
                 disabled={anyAIBusy}
                 onClick={() => void handleGenerate()}
-                className={`h-9 px-4 rounded-md text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-90 disabled:cursor-wait ${
+                className={`h-9 px-4 rounded-md text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   deckHasText || fill.busy
                     ? 'border border-border hover:bg-muted'
                     : 'bg-primary text-primary-foreground'
                 }`}
               >
-                {aiBusy ? (
-                  <AgentThinkingText text={genStatus} onPrimary={!deckHasText} truncate />
-                ) : (
-                  <span>{t('editor.generate')}</span>
-                )}
+                <span>{t('editor.generate')}</span>
               </button>
             </div>
 

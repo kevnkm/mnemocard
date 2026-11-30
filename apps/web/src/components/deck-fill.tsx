@@ -137,24 +137,26 @@ export function FillPanel({
             type="button"
             disabled={busy || disabled || plan.cellCount === 0}
             onClick={handleFill}
-            className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 aria-busy:opacity-90 aria-busy:cursor-wait"
+            className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             aria-busy={busy}
           >
-            {busy ? (
-              <AgentThinkingText
-                text={
-                  progress?.total
-                    ? t('editor.filling', { done: progress.done, total: progress.total })
-                    : t('editor.thinking')
-                }
-                onPrimary
-              />
-            ) : (
-              t('editor.fill_button')
-            )}
+            {t('editor.fill_button')}
           </button>
         </div>
       </div>
+
+      {/* Progress shows here rather than in the button, as for Generate. */}
+      {busy && (
+        <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+          <AgentThinkingText
+            text={
+              progress?.total
+                ? t('editor.filling', { done: progress.done, total: progress.total })
+                : t('editor.thinking')
+            }
+          />
+        </div>
+      )}
 
       {candidates.length > 0 && (
         <div className="space-y-1.5">
