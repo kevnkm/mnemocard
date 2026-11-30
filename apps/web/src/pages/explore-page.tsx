@@ -29,7 +29,6 @@ import {
   loadMoreWebDecks,
   loadRecommendedDecks,
   searchWebDecks,
-  toggleWebDeckInMyDecks,
   useWebStore,
 } from '@/lib/local-store';
 
@@ -55,7 +54,7 @@ function formatSubjectLabel(subject: string): string {
 }
 
 /** One Explore list row; shared by the plain and virtualized lists. */
-function DeckRow({ deck, owned }: { deck: StudyDeck; owned: boolean }) {
+function DeckRow({ deck }: { deck: StudyDeck }) {
   const { t } = useI18n();
   const color = resolveDeckColor(deck.color);
   return (
@@ -77,17 +76,6 @@ function DeckRow({ deck, owned }: { deck: StudyDeck; owned: boolean }) {
           </div>
         </div>
       </Link>
-      {!owned && (
-        <button
-          type="button"
-          onClick={() => toggleWebDeckInMyDecks(deck.id)}
-          className={`h-8 px-3 rounded-md border border-border text-xs font-medium cursor-pointer shrink-0 ${
-            deck.inMyDecks ? 'text-muted-foreground' : 'hover:bg-muted'
-          }`}
-        >
-          {deck.inMyDecks ? t('common.added') : t('common.add')}
-        </button>
-      )}
     </>
   );
 }
@@ -378,7 +366,7 @@ export default function ExplorePage() {
               </p>
             </div>
             <Link
-              to="/welcome"
+              to="/?onboarding=customize"
               className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center shrink-0"
             >
               {t('explore.personalize_cta')}
@@ -403,7 +391,7 @@ export default function ExplorePage() {
               <ul className="divide-y divide-border border-y border-border">
                 {recommendedDecks.map((deck) => (
                   <li key={deck.id} className="flex items-center gap-3 py-3">
-                    <DeckRow deck={deck} owned={false} />
+                    <DeckRow deck={deck} />
                   </li>
                 ))}
               </ul>
@@ -428,7 +416,7 @@ export default function ExplorePage() {
             <ul className="divide-y divide-border border-y border-border">
               {filteredDecks.map((deck) => (
                 <li key={deck.id} className="flex items-center gap-3 py-3">
-                  <DeckRow deck={deck} owned={isOwnedDeck(deck, currentUid)} />
+                  <DeckRow deck={deck} />
                 </li>
               ))}
             </ul>
@@ -448,7 +436,7 @@ export default function ExplorePage() {
                     style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
                     className="absolute top-0 left-0 w-full flex items-center gap-3 py-3 border-b border-border last:border-b-0"
                   >
-                    <DeckRow deck={deck} owned={isOwnedDeck(deck, currentUid)} />
+                    <DeckRow deck={deck} />
                   </div>
                 );
               })}

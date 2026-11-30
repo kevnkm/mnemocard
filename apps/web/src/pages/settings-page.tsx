@@ -158,7 +158,7 @@ export default function SettingsPage() {
         </section>
 
         <section className="flex flex-col items-start gap-3">
-          <Link to="/welcome" className="text-sm hover:underline">
+          <Link to="/?onboarding=1" className="text-sm hover:underline">
             {t('settings.redo_onboarding')}
           </Link>
           <button

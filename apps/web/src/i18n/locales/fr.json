@@ -16,8 +16,7 @@
   "titles": {
     "review": "Révision",
     "terms": "Conditions",
-    "privacy": "Confidentialité",
-    "welcome": "Bienvenue"
+    "privacy": "Confidentialité"
   },
   "common": {
     "study": "Étudier",
@@ -27,8 +26,6 @@
     "edit": "Modifier",
     "duplicate": "Dupliquer",
     "delete": "Supprimer",
-    "add": "Ajouter",
-    "added": "Ajouté",
     "term": "Terme",
     "definition": "Définition",
     "deck_not_found": "Paquet introuvable",
@@ -354,13 +351,30 @@
     "interests_selected": "{{selected}} / {{required}} sélectionnés",
     "decks_title": "Commencez avec ces paquets",
     "decks_hint": "Choisis selon vos matières. Ajoutez-en à votre Accueil.",
+    "decks_hint_popular": "Voici quelques-uns des paquets préférés des autres apprenants. Ajoutez-en à votre Accueil.",
     "decks_empty": "Pas encore de paquets pour ces matières. Créez le vôtre ou parcourez la bibliothèque.",
     "decks_selected_one": "{{count}} paquet sélectionné",
     "decks_selected_other": "{{count}} paquets sélectionnés",
     "auth_title": "Enregistrez votre progression",
     "auth_hint": "Connectez-vous pour synchroniser vos paquets, votre plan d’étude et vos révisions sur tous vos appareils. Vous pouvez aussi passer cette étape.",
     "auth_skip": "Continuer sans se connecter",
-    "auth_error": "La connexion a été annulée ou a échoué. Vous pouvez réessayer ou continuer sans vous connecter."
+    "auth_error": "La connexion a été annulée ou a échoué. Vous pouvez réessayer ou continuer sans vous connecter.",
+    "intro_eyebrow": "Comment fonctionne MnemoCard",
+    "skip_intro": "Passer l’intro",
+    "customize": "Personnalisez votre expérience",
+    "replay": "Revoir",
+    "intro_sample_tag": "Exemple",
+    "intro_flip_short": "Retourner",
+    "intro_flip_title": "Touchez ou glissez sur le côté pour retourner",
+    "intro_flip_hint": "Voyez la réponse, puis une astuce mnémotechnique pour la retenir.",
+    "intro_rate_short": "Suivante",
+    "intro_rate_title": "Tirez vers le haut pour la carte suivante",
+    "intro_rate_hint": "Plus vous tirez loin, mieux vous la connaissiez. Les révisions s’adaptent.",
+    "intro_back_short": "Retour",
+    "intro_back_title": "Tirez vers le bas pour revenir",
+    "intro_back_hint": "Un oubli ? Ramenez la carte précédente à tout moment.",
+    "intro_done_title": "C’est tout le principe",
+    "intro_done_hint": "Votre fil d’accueil mêle cartes à réviser et nouvelles cartes choisies pour vous."
   },
   "my_decks": {
     "title": "Mes decks",

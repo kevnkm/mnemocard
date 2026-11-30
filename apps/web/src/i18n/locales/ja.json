@@ -16,8 +16,7 @@
   "titles": {
     "review": "復習",
     "terms": "利用規約",
-    "privacy": "プライバシー",
-    "welcome": "ようこそ"
+    "privacy": "プライバシー"
   },
   "common": {
     "study": "学習",
@@ -27,8 +26,6 @@
     "edit": "編集",
     "duplicate": "複製",
     "delete": "削除",
-    "add": "追加",
-    "added": "追加済み",
     "term": "用語",
     "definition": "定義",
     "deck_not_found": "デッキが見つかりません",
@@ -348,12 +345,29 @@
     "interests_selected": "{{selected}} / {{required}} 選択中",
     "decks_title": "まずはこのデッキから",
     "decks_hint": "選んだ分野に合わせて選びました。ホームに追加できます。",
+    "decks_hint_popular": "ほかの学習者に人気のデッキです。ホームに追加できます。",
     "decks_empty": "この分野のデッキはまだありません。自分で作るか、ライブラリを探してみましょう。",
     "decks_selected_other": "{{count}} 個のデッキを選択中",
     "auth_title": "学習記録を保存しましょう",
     "auth_hint": "サインインすると、デッキや学習プラン、復習履歴を複数デバイスで同期できます。あとからでも設定できます。",
     "auth_skip": "サインインせずに続ける",
-    "auth_error": "サインインがキャンセルされたか失敗しました。もう一度試すか、サインインせずに続けられます。"
+    "auth_error": "サインインがキャンセルされたか失敗しました。もう一度試すか、サインインせずに続けられます。",
+    "intro_eyebrow": "MnemoCardの使い方",
+    "skip_intro": "イントロをスキップ",
+    "customize": "あなた向けにカスタマイズ",
+    "replay": "もう一度見る",
+    "intro_sample_tag": "サンプル",
+    "intro_flip_short": "めくる",
+    "intro_flip_title": "タップまたは横スワイプでめくる",
+    "intro_flip_hint": "答えと、記憶に残る語呂合わせを確認できます。",
+    "intro_rate_short": "次へ",
+    "intro_rate_title": "上に引いて次のカードへ",
+    "intro_rate_hint": "遠くまで引くほど「よく覚えていた」になり、復習の間隔が決まります。",
+    "intro_back_short": "戻る",
+    "intro_back_title": "下に引いて前のカードへ",
+    "intro_back_hint": "見逃しても、いつでも前のカードに戻れます。",
+    "intro_done_title": "使い方はこれだけ",
+    "intro_done_hint": "ホームのフィードには、復習するカードとおすすめの新しいカードが並びます。"
   },
   "my_decks": {
     "title": "マイデッキ",

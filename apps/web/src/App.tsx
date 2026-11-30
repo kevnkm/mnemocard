@@ -16,7 +16,6 @@ const StudyPage = lazy(() => import('@/pages/study-page'));
 const TestPage = lazy(() => import('@/pages/test-page'));
 const TodayPage = lazy(() => import('@/pages/today-page'));
 const TodayReviewPage = lazy(() => import('@/pages/today-review-page'));
-const OnboardingPage = lazy(() => import('@/pages/onboarding-page'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,20 +26,6 @@ const queryClient = new QueryClient({
   },
 });
 
-/**
- * Sends brand-new users (onboarding not done, nothing on their Home yet) to /welcome.
- * Waits for auth + the synced profile so a user who onboarded on another device
- * isn't bounced into onboarding. Deep links (/deck, /explore, …) are never gated.
- */
-function OnboardingGate({ children }: { children: React.ReactNode }) {
-  const { preferences, profileStatus, libraryStatus, decks } = useWebStore();
-  if (preferences.onboardingCompleted) return <>{children}</>;
-  if (profileStatus === 'loading' || libraryStatus === 'loading') return null;
-  const hasLibrary = decks.some((d) => d.inMyDecks);
-  if (hasLibrary) return <>{children}</>;
-  return <Navigate to="/welcome" replace />;
-}
-
 function SkimRedirect() {
   const { id } = useParams<{ id: string }>();
   return <Navigate to={`/study/${id}`} replace />;
@@ -49,7 +34,6 @@ function SkimRedirect() {
 const STATIC_TITLE_KEYS: Record<string, string> = {
   '/': 'nav.home',
   '/review': 'titles.review',
-  '/welcome': 'titles.welcome',
   '/explore': 'nav.explore',
   '/create': 'nav.create',
   '/settings': 'nav.settings',
@@ -91,15 +75,7 @@ export default function App() {
         <PageTitle />
         <Suspense fallback={null}>
           <Routes>
-            <Route
-              path="/"
-              element={
-                <OnboardingGate>
-                  <TodayPage />
-                </OnboardingGate>
-              }
-            />
-            <Route path="/welcome" element={<OnboardingPage />} />
+            <Route path="/" element={<TodayPage />} />
             <Route path="/review" element={<TodayReviewPage />} />
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/explore/:category" element={<ExplorePage />} />

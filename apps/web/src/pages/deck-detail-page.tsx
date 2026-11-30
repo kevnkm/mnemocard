@@ -12,7 +12,6 @@ import {
   duplicateWebDeck,
   fetchWebDeckById,
   signInWithGoogle,
-  toggleWebDeckInMyDecks,
   useWebStore,
 } from '@/lib/local-store';
 
@@ -109,15 +108,6 @@ export default function DeckDetailPage() {
             <Link to={`/test/${deck.id}`} className={linkBtn}>
               {t('common.test')}
             </Link>
-            {!isOwner && (
-              <button
-                type="button"
-                onClick={() => toggleWebDeckInMyDecks(deck.id)}
-                className={`${linkBtn} cursor-pointer ${deck.inMyDecks ? 'text-muted-foreground' : ''}`}
-              >
-                {deck.inMyDecks ? t('common.added') : t('common.add')}
-              </button>
-            )}
             <div className="flex items-center gap-1 ml-auto">
               {isOwner && (
                 <Link to={`/editor/${deck.id}`} className={textBtn}>

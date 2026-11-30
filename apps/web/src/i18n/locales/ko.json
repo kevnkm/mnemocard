@@ -16,8 +16,7 @@
   "titles": {
     "review": "복습",
     "terms": "이용약관",
-    "privacy": "개인정보처리방침",
-    "welcome": "환영합니다"
+    "privacy": "개인정보처리방침"
   },
   "common": {
     "study": "학습",
@@ -27,8 +26,6 @@
     "edit": "편집",
     "duplicate": "복제",
     "delete": "삭제",
-    "add": "추가",
-    "added": "추가됨",
     "term": "용어",
     "definition": "정의",
     "deck_not_found": "덱을 찾을 수 없습니다",
@@ -348,12 +345,29 @@
     "interests_selected": "{{selected}} / {{required}} 선택됨",
     "decks_title": "이 덱으로 시작해 보세요",
     "decks_hint": "선택한 분야에 맞춰 골랐어요. 홈에 추가해 보세요.",
+    "decks_hint_popular": "다른 학습자들이 가장 많이 찾는 덱이에요. 홈에 추가해 보세요.",
     "decks_empty": "아직 이 분야의 덱이 없어요. 직접 만들거나 라이브러리를 둘러보세요.",
     "decks_selected_other": "덱 {{count}}개 선택됨",
     "auth_title": "학습 기록을 안전하게 저장하세요",
     "auth_hint": "로그인하면 여러 기기에서 덱, 학습 계획, 복습 기록이 동기화돼요. 나중에 해도 괜찮아요.",
     "auth_skip": "로그인 없이 계속하기",
-    "auth_error": "로그인이 취소되었거나 실패했어요. 다시 시도하거나 로그인 없이 계속할 수 있어요."
+    "auth_error": "로그인이 취소되었거나 실패했어요. 다시 시도하거나 로그인 없이 계속할 수 있어요.",
+    "intro_eyebrow": "MnemoCard 사용법",
+    "skip_intro": "소개 건너뛰기",
+    "customize": "나에게 맞게 설정하기",
+    "replay": "다시 보기",
+    "intro_sample_tag": "예시",
+    "intro_flip_short": "뒤집기",
+    "intro_flip_title": "탭하거나 옆으로 밀어서 뒤집기",
+    "intro_flip_hint": "정답을 보고, 오래 기억하게 해 줄 암기 요령도 확인하세요.",
+    "intro_rate_short": "다음",
+    "intro_rate_title": "위로 당겨서 다음 카드로",
+    "intro_rate_hint": "멀리 당길수록 잘 알았다는 뜻이에요. 복습 일정이 그에 맞춰 잡혀요.",
+    "intro_back_short": "이전",
+    "intro_back_title": "아래로 당겨서 이전 카드로",
+    "intro_back_hint": "놓친 게 있나요? 언제든 이전 카드로 돌아갈 수 있어요.",
+    "intro_done_title": "이게 전부예요",
+    "intro_done_hint": "홈 피드에는 복습할 카드와 나를 위해 고른 새 카드가 함께 나와요."
   },
   "my_decks": {
     "title": "내 덱",

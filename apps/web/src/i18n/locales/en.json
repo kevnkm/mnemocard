@@ -16,8 +16,7 @@
   "titles": {
     "review": "Review",
     "terms": "Terms",
-    "privacy": "Privacy",
-    "welcome": "Welcome"
+    "privacy": "Privacy"
   },
   "common": {
     "study": "Study",
@@ -27,8 +26,6 @@
     "edit": "Edit",
     "duplicate": "Duplicate",
     "delete": "Delete",
-    "add": "Add",
-    "added": "Added",
     "term": "Term",
     "definition": "Definition",
     "deck_not_found": "Deck not found",
@@ -354,13 +351,30 @@
     "interests_selected": "{{selected}} / {{required}} selected",
     "decks_title": "Start with these decks",
     "decks_hint": "We picked these for your subjects. Add any to your Home.",
+    "decks_hint_popular": "Here are some of the decks other learners love most. Add any to your Home.",
     "decks_empty": "No decks for these subjects yet. You can create your own or browse the library.",
     "decks_selected_one": "{{count}} deck selected",
     "decks_selected_other": "{{count}} decks selected",
     "auth_title": "Save your progress",
     "auth_hint": "Sign in to sync your decks, study plan, and review progress across devices. You can also skip this for now.",
     "auth_skip": "Continue without signing in",
-    "auth_error": "Sign-in was cancelled or failed. You can try again or continue without signing in."
+    "auth_error": "Sign-in was cancelled or failed. You can try again or continue without signing in.",
+    "intro_eyebrow": "How MnemoCard works",
+    "skip_intro": "Skip intro",
+    "customize": "Customize your experience",
+    "replay": "Watch again",
+    "intro_sample_tag": "Sample",
+    "intro_flip_short": "Flip",
+    "intro_flip_title": "Tap or swipe sideways to flip",
+    "intro_flip_hint": "See the answer, then a memory hook that makes it stick.",
+    "intro_rate_short": "Next",
+    "intro_rate_title": "Pull up for the next card",
+    "intro_rate_hint": "The further you pull, the better you knew it. Reviews are scheduled to match.",
+    "intro_back_short": "Back",
+    "intro_back_title": "Pull down to go back",
+    "intro_back_hint": "Missed something? Bring the last card back anytime.",
+    "intro_done_title": "That’s the whole idea",
+    "intro_done_hint": "Your Home feed mixes cards due for review with new ones picked for you."
   },
   "my_decks": {
     "title": "My Decks",

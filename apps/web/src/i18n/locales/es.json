@@ -16,8 +16,7 @@
   "titles": {
     "review": "Repaso",
     "terms": "Términos",
-    "privacy": "Privacidad",
-    "welcome": "Bienvenida"
+    "privacy": "Privacidad"
   },
   "common": {
     "study": "Estudiar",
@@ -27,8 +26,6 @@
     "edit": "Editar",
     "duplicate": "Duplicar",
     "delete": "Eliminar",
-    "add": "Añadir",
-    "added": "Añadido",
     "term": "Término",
     "definition": "Definición",
     "deck_not_found": "Mazo no encontrado",
@@ -354,13 +351,30 @@
     "interests_selected": "{{selected}} / {{required}} seleccionados",
     "decks_title": "Empieza con estos mazos",
     "decks_hint": "Los elegimos según tus materias. Añade los que quieras a tu Inicio.",
+    "decks_hint_popular": "Estos son algunos de los mazos favoritos de otros estudiantes. Añade los que quieras a tu Inicio.",
     "decks_empty": "Aún no hay mazos para estas materias. Puedes crear el tuyo o explorar la biblioteca.",
     "decks_selected_one": "{{count}} mazo seleccionado",
     "decks_selected_other": "{{count}} mazos seleccionados",
     "auth_title": "Guarda tu progreso",
     "auth_hint": "Inicia sesión para sincronizar tus mazos, tu plan de estudio y tu progreso entre dispositivos. También puedes omitirlo por ahora.",
     "auth_skip": "Continuar sin iniciar sesión",
-    "auth_error": "Se canceló o falló el inicio de sesión. Puedes intentarlo de nuevo o continuar sin iniciar sesión."
+    "auth_error": "Se canceló o falló el inicio de sesión. Puedes intentarlo de nuevo o continuar sin iniciar sesión.",
+    "intro_eyebrow": "Cómo funciona MnemoCard",
+    "skip_intro": "Saltar intro",
+    "customize": "Personaliza tu experiencia",
+    "replay": "Ver de nuevo",
+    "intro_sample_tag": "Ejemplo",
+    "intro_flip_short": "Girar",
+    "intro_flip_title": "Toca o desliza de lado para girar",
+    "intro_flip_hint": "Mira la respuesta y luego un truco de memoria para recordarla.",
+    "intro_rate_short": "Siguiente",
+    "intro_rate_title": "Desliza hacia arriba para la siguiente",
+    "intro_rate_hint": "Cuanto más tires, mejor te la sabías. Los repasos se programan según eso.",
+    "intro_back_short": "Atrás",
+    "intro_back_title": "Desliza hacia abajo para volver",
+    "intro_back_hint": "¿Se te pasó algo? Recupera la tarjeta anterior cuando quieras.",
+    "intro_done_title": "Así de simple",
+    "intro_done_hint": "Tu feed de Inicio mezcla tarjetas pendientes de repaso con otras nuevas elegidas para ti."
   },
   "my_decks": {
     "title": "Mis mazos",
