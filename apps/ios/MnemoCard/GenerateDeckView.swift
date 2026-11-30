@@ -3,6 +3,7 @@ import SwiftUI
 /// Generates cards from a topic or notes, then hands them to the deck editor.
 struct GenerateDeckView: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(OnboardingStore.self) private var onboarding: OnboardingStore?
   /// Receives the generated deck; its cards join the draft.
   let onAdd: (Deck) -> Void
 
@@ -106,7 +107,8 @@ struct GenerateDeckView: View {
     let topic = topic
     do {
       let response = try await ai.generate(
-        prompt: DeckPrompt.generate(topic: topic, cardCount: cardCount),
+        prompt: DeckPrompt.generate(
+          topic: topic, cardCount: cardCount, interests: onboarding?.profile.interests ?? []),
         instructions: DeckPrompt.instructions)
       result = (try DeckPrompt.parse(response.text, topic: topic), response)
     } catch {

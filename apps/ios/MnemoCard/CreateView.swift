@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Builds a deck by hand, like the Create tab in monic-app: a title and description, then cards
+/// Builds a deck by hand: a title and description, then cards
 /// with a term, definition and mnemonic. Generate with AI adds cards to the draft from a topic.
 struct CreateView: View {
   @Environment(DeckStore.self) private var store
@@ -231,5 +231,5 @@ extension String {
 }
 
 #Preview {
-  CreateView(onSaved: {}).environment(DeckStore())
+  CreateView(onSaved: {}).environment(DeckStore()).environment(StudyStore())
 }

@@ -91,10 +91,18 @@ enum Answer {
 }
 
 /// Tests a deck one question at a time with instant feedback, then shows the score and the cards
-/// to review, like the test screen in monic-app.
+/// to review.
 struct TestView: View {
   let deck: Deck
   @Environment(\.dismiss) private var dismiss
+  @Environment(StudyStore.self) private var study
+  /// Grade typed answers by meaning with AI, like the web test's "AI semantic grading".
+  @AppStorage("aiGrading") private var aiGrading = true
+  /// AI grades of written answers, by question.
+  @State private var aiGrades: [UUID: RecallPrompt.Grade] = [:]
+  /// Questions whose AI grading failed, so the exact-match result stood.
+  @State private var aiFailed: Set<UUID> = []
+  @State private var gradingID: UUID?
 
   @State private var questions: [TestQuestion]
   @State private var index = 0
@@ -106,6 +114,7 @@ struct TestView: View {
   @State private var finished = false
   /// Counts answers, to play a haptic for each.
   @State private var answered = 0
+  @State private var speaker = CardSpeaker()
   @FocusState private var typing: Bool
 
   init(deck: Deck) {
@@ -139,6 +148,9 @@ struct TestView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .sensoryFeedback(trigger: answered) { _, _ in lastWasCorrect ? .success : .error }
+    .onChange(of: index) { _, _ in speaker.stop() }
+    .onChange(of: finished) { _, isFinished in if isFinished { speaker.stop() } }
+    .onDisappear { speaker.stop() }
   }
 
   // MARK: - Question
@@ -159,21 +171,55 @@ struct TestView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           VStack(alignment: .leading, spacing: 8) {
-            Text(instruction(for: question.kind))
-              .font(.caption.weight(.heavy))
-              .tracking(1.2)
-              .textCase(.uppercase)
-              .foregroundStyle(.secondary)
+            HStack(alignment: .center, spacing: 8) {
+              Text(instruction(for: question.kind))
+                .font(.caption.weight(.heavy))
+                .tracking(1.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+              Spacer(minLength: 8)
+              if CardSpeech.canSpeak(label: labels.term, text: question.card.term) {
+                let isSpeaking = speaker.speakingText == question.card.term
+                Button {
+                  speaker.speak(
+                    text: question.card.term,
+                    label: labels.term,
+                    lang: deck.langs?.term,
+                    toggle: true
+                  )
+                } label: {
+                  Image(systemName: isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isSpeaking ? Color.accentColor : Color.secondary)
+                    .frame(width: 36, height: 36)
+                    .background(
+                      isSpeaking ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
+                      in: .circle
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isSpeaking ? "Stop speaking" : "Speak")
+              }
+            }
             MathText(
               text: question.card.term, isLatex: labels.term.isLatexLabel, style: .title,
               weight: .bold)
           }
           .multilineTextAlignment(.leading)
           answerArea(question, revealed: revealed)
+          if gradingID == question.id {
+            HStack(spacing: 10) {
+              ProgressView()
+              Text("Grading your answer…").foregroundStyle(.secondary)
+            }
+          }
           if let correct = results[question.id] {
             Feedback(
               correct: correct, answer: question.card.definition,
-              isLatex: labels.definition.isLatexLabel)
+              isLatex: labels.definition.isLatexLabel,
+              grade: aiGrades[question.id],
+              note: aiFailed.contains(question.id)
+                ? "AI grading unavailable — fell back to exact match." : nil)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -253,7 +299,15 @@ struct TestView: View {
       }
 
     case .written:
+      let busy = gradingID == question.id
       VStack(spacing: 10) {
+        if !revealed && !busy {
+          Toggle(isOn: $aiGrading) {
+            Label("AI semantic grading", systemImage: "sparkles")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.secondary)
+          }
+        }
         TextField("Your answer", text: $typed)
           .font(.title3)
           .padding(16)
@@ -263,8 +317,8 @@ struct TestView: View {
           .focused($typing)
           .submitLabel(.done)
           .onSubmit { check(question) }
-          .disabled(revealed)
-        if !revealed {
+          .disabled(revealed || busy)
+        if !revealed && !busy {
           Button("Check") { check(question) }
             .buttonStyle(.bordered)
             .controlSize(.large)
@@ -277,9 +331,28 @@ struct TestView: View {
   }
 
   private func check(_ question: TestQuestion) {
-    guard results[question.id] == nil, !typed.trimmingCharacters(in: .whitespaces).isEmpty
-    else { return }
-    grade(question, correct: Answer.isCorrect(typed, expected: question.card.definition))
+    let answer = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard results[question.id] == nil, gradingID == nil, !answer.isEmpty else { return }
+    let exact = Answer.isCorrect(answer, expected: question.card.definition)
+    // An exact match needs no model; only answers that don't match word for word go to AI.
+    guard aiGrading, !exact else {
+      grade(question, correct: exact)
+      return
+    }
+    typing = false
+    gradingID = question.id
+    Task {
+      defer { gradingID = nil }
+      do {
+        let result = try await HybridAI.shared.gradeRecall(
+          term: question.card.term, expected: question.card.definition, answer: answer)
+        aiGrades[question.id] = result
+        grade(question, correct: result.isCorrect)
+      } catch {
+        aiFailed.insert(question.id)
+        grade(question, correct: exact)
+      }
+    }
   }
 
   private func grade(_ question: TestQuestion, correct: Bool) {
@@ -294,9 +367,23 @@ struct TestView: View {
     saidTrue = nil
     typed = ""
     if index == questions.count - 1 {
+      recordResults()
       finished = true
     } else {
       index += 1
+    }
+  }
+
+  /// Schedules each tested card's next review: Good when answered right, Again when not, like
+  /// `outcomeToRating` in packages/core/src/test.ts.
+  private func recordResults() {
+    var perCard: [String: Bool] = [:]
+    for question in questions {
+      guard let correct = results[question.id] else { continue }
+      perCard[question.card.id] = (perCard[question.card.id] ?? true) && correct
+    }
+    for (cardID, correct) in perCard {
+      study.record(deckID: deck.id, cardID: cardID, rating: correct ? .good : .again)
     }
   }
 
@@ -304,6 +391,8 @@ struct TestView: View {
     questions = TestQuestion.make(from: cards, count: min(10, cards.count))
     index = 0
     results = [:]
+    aiGrades = [:]
+    aiFailed = []
     finished = false
   }
 
@@ -433,6 +522,8 @@ private struct Feedback: View {
   let correct: Bool
   let answer: String
   let isLatex: Bool
+  var grade: RecallPrompt.Grade? = nil
+  var note: String? = nil
 
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
@@ -442,9 +533,27 @@ private struct Feedback: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(correct ? "Correct" : "Not quite")
           .font(.headline)
-        if !correct {
+        if !correct || grade != nil {
           MathText(text: answer, isLatex: isLatex, secondary: true)
             .multilineTextAlignment(.leading)
+        }
+        if let grade {
+          Text("AI score \(Int((grade.score * 100).rounded()))%")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+          Text(grade.feedback)
+            .font(.subheadline)
+          if !grade.memoryTip.isEmpty {
+            Label(grade.memoryTip, systemImage: "lightbulb")
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+          }
+        }
+        if let note {
+          Text(note)
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
       }
     }
@@ -464,4 +573,5 @@ private struct Feedback: View {
           Card(term: "perro", definition: "dog", mnemonic: ""),
         ]))
   }
+  .environment(StudyStore())
 }

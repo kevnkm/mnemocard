@@ -3,6 +3,9 @@ import SwiftUI
 /// Account summary plus links to the user's own content.
 struct ProfileView: View {
   @Environment(DeckStore.self) private var store
+  @Environment(OnboardingStore.self) private var onboarding
+  @State private var authBusy = false
+  @State private var authError: String?
 
   var body: some View {
     List {
@@ -22,6 +25,33 @@ struct ProfileView: View {
           }
         }
         .padding(.vertical, 4)
+
+        if onboarding.isFirebaseConfigured && (store.account == nil || store.account?.isAnonymous == true) {
+          Button {
+            Task {
+              authBusy = true
+              authError = nil
+              defer { authBusy = false }
+              do {
+                _ = try await onboarding.signInWithGoogle()
+              } catch {
+                authError = "Sign-in was cancelled or failed."
+              }
+            }
+          } label: {
+            HStack {
+              Label("Sign in with Google", systemImage: "person.crop.circle.badge.checkmark")
+              Spacer()
+              if authBusy { ProgressView() }
+            }
+          }
+          .disabled(authBusy)
+        }
+        if let authError {
+          Text(authError)
+            .font(.caption)
+            .foregroundStyle(.red)
+        }
       }
 
       Section {
@@ -85,5 +115,7 @@ struct MyDecksView: View {
 }
 
 #Preview {
-  NavigationStack { ProfileView() }.environment(DeckStore())
+  NavigationStack { ProfileView() }
+    .environment(DeckStore()).environment(StudyStore())
+    .environment(OnboardingStore())
 }

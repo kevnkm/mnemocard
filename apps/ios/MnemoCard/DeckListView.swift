@@ -40,5 +40,5 @@ struct DeckListView: View {
 }
 
 #Preview {
-  DeckListView(onCreate: {}).environment(DeckStore())
+  DeckListView(onCreate: {}).environment(DeckStore()).environment(StudyStore())
 }

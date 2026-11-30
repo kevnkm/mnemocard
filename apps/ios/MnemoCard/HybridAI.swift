@@ -1,6 +1,7 @@
 import FirebaseAILogic
 import FirebaseCore
 import Foundation
+import OSLog
 
 #if canImport(FoundationModels)
   import FoundationModels
@@ -52,6 +53,8 @@ final class HybridAI {
 
   var isCloudConfigured: Bool { FirebaseApp.app() != nil }
 
+  private let logger = Logger(subsystem: "com.mnemocard.app", category: "HybridAI")
+
   var onDeviceStatus: OnDeviceStatus {
     #if canImport(FoundationModels)
       if #available(iOS 26.0, *) {
@@ -66,22 +69,35 @@ final class HybridAI {
     return .unsupported
   }
 
+  /// Prefers on-device: Apple's model runs first when it's ready. If it's unavailable, or it
+  /// fails on the request (for example the prompt is over its context window, the language
+  /// isn't supported, or a guardrail blocks it), the prompt goes to Gemini in the cloud.
   func generate(prompt: String, instructions: String) async throws -> HybridResponse {
     let clock = ContinuousClock()
     let start = clock.now
+    var onDeviceError: (any Error)?
 
     #if canImport(FoundationModels)
       if #available(iOS 26.0, *), onDeviceStatus == .available {
-        let session = LanguageModelSession(instructions: instructions)
-        let text = try await session.respond(to: prompt).content
-        return HybridResponse(
-          text: text, source: .onDevice,
-          runtimeLabel: "Apple Foundation Models (on-device)",
-          latency: clock.now - start)
+        do {
+          let session = LanguageModelSession(instructions: instructions)
+          let text = try await session.respond(to: prompt).content
+          return HybridResponse(
+            text: text, source: .onDevice,
+            runtimeLabel: "Apple Foundation Models (on-device)",
+            latency: clock.now - start)
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch {
+          onDeviceError = error
+          logger.notice("On-device generation failed, falling back to the cloud: \(error)")
+        }
       }
     #endif
 
-    guard isCloudConfigured else { throw NoModelAvailableError(reason: onDeviceStatus.message) }
+    guard isCloudConfigured else {
+      throw onDeviceError ?? NoModelAvailableError(reason: onDeviceStatus.message)
+    }
     let model = cloudModelName
     let text = try await runInCloud(prompt: prompt, instructions: instructions, model: model)
     return HybridResponse(

@@ -5,6 +5,7 @@ import SwiftUI
 @main
 struct MnemoCardApp: App {
   @State private var store: DeckStore
+  @State private var study = StudyStore()
 
   init() {
     Self.configureFirebase()
@@ -16,6 +17,7 @@ struct MnemoCardApp: App {
     WindowGroup {
       RootView()
         .environment(store)
+        .environment(study)
         .task { await RemoteSettings.load() }
     }
   }

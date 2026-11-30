@@ -1,10 +1,16 @@
 import SwiftUI
 
-/// A deck's page, like the deck screen in monic-app: its title, source and description, Study
+/// A deck's detail page: its title, source and description, Study
 /// and Test buttons, then every card. Home, My Decks and Explore all open decks here.
 struct DeckDetailView: View {
   let deck: Deck
   @Environment(DeckStore.self) private var store
+  @Environment(StudyStore.self) private var study
+  /// The due cards when Review was tapped, fixed so reviewing doesn't reshuffle the session.
+  @State private var reviewDeck: Deck?
+
+  /// Studied cards whose next FSRS review has come.
+  private var dueCards: [Card] { study.dueCards(in: deck) }
 
   var body: some View {
     ScrollView {
@@ -18,6 +24,7 @@ struct DeckDetailView: View {
     }
     .background(Color(.systemGroupedBackground))
     .navigationBarTitleDisplayMode(.inline)
+    .navigationDestination(item: $reviewDeck) { DeckView(deck: $0) }
   }
 
   private var header: some View {
@@ -37,6 +44,10 @@ struct DeckDetailView: View {
           .frame(width: 1, height: 13)
           .accessibilityHidden(true)
         Text(deck.cards.count == 1 ? "1 card" : "\(deck.cards.count) cards")
+        if !dueCards.isEmpty {
+          Text("\(dueCards.count) due")
+            .foregroundStyle(Color.accentColor)
+        }
       }
       .font(.footnote.weight(.semibold))
       .foregroundStyle(.secondary)
@@ -66,9 +77,27 @@ struct DeckDetailView: View {
       }
       .padding(.top, 4)
 
+      if !dueCards.isEmpty {
+        Button {
+          reviewDeck = dueDeck
+        } label: {
+          Label(
+            dueCards.count == 1 ? "Review 1 due card" : "Review \(dueCards.count) due cards",
+            systemImage: "clock.arrow.circlepath")
+        }
+        .buttonStyle(CapsuleButtonStyle(filled: false))
+      }
+
       Divider()
         .padding(.vertical, 8)
     }
+  }
+
+  /// The deck narrowed to its due cards, most overdue first.
+  private var dueDeck: Deck {
+    var due = deck
+    due.cards = dueCards
+    return due
   }
 
   /// Where the deck comes from, shown under its title.
@@ -80,10 +109,16 @@ struct DeckDetailView: View {
   }
 }
 
-/// One card: its term, definition and notes.
+/// One card: its term, definition and notes, and a mnemonic made for the learner on request.
 private struct CardTile: View {
   let card: Card
   let labels: CardLabels
+  @Environment(StudyStore.self) private var study
+  @Environment(OnboardingStore.self) private var onboarding: OnboardingStore?
+  @State private var isGenerating = false
+  @State private var errorMessage: String?
+
+  private var personal: String? { study.mnemonics[card.id] }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -96,6 +131,40 @@ private struct CardTile: View {
       if !card.mnemonic.isEmpty {
         MathText(text: card.mnemonic, style: .footnote, secondary: true)
       }
+      if let personal {
+        Label(personal, systemImage: "sparkles")
+          .font(.footnote)
+          .foregroundStyle(.primary)
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.accentColor.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
+          .padding(.top, 4)
+      }
+      if let errorMessage {
+        Text(errorMessage)
+          .font(.caption)
+          .foregroundStyle(.red)
+      }
+      if !card.definition.isEmpty {
+        HStack(spacing: 12) {
+          Button {
+            Task { await generate() }
+          } label: {
+            if isGenerating {
+              ProgressView().controlSize(.small)
+            } else {
+              Label(personal == nil ? "Make my mnemonic" : "New mnemonic", systemImage: "sparkles")
+            }
+          }
+          .disabled(isGenerating)
+          if personal != nil, !isGenerating {
+            Button("Remove", role: .destructive) { study.setMnemonic(nil, for: card.id) }
+          }
+        }
+        .font(.footnote.weight(.semibold))
+        .buttonStyle(.borderless)
+        .padding(.top, 4)
+      }
     }
     .multilineTextAlignment(.leading)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +176,22 @@ private struct CardTile: View {
       RoundedRectangle(cornerRadius: 20, style: .continuous)
         .strokeBorder(Color.primary.opacity(0.06))
     }
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: .contain)
+  }
+
+  /// Asks for a mnemonic built around the learner's onboarding interests.
+  private func generate() async {
+    isGenerating = true
+    errorMessage = nil
+    defer { isGenerating = false }
+    do {
+      let text = try await HybridAI.shared.cardMnemonic(
+        term: card.term, definition: card.definition,
+        interests: onboarding?.profile.interests ?? [])
+      study.setMnemonic(text, for: card.id)
+    } catch {
+      errorMessage = error.localizedDescription
+    }
   }
 }
 
@@ -155,4 +239,5 @@ struct CapsuleButtonStyle: ButtonStyle {
         ]))
   }
   .environment(DeckStore())
+  .environment(StudyStore())
 }

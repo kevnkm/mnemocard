@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Shows a deck as a reel of full-height cards, like skim mode in monic-app: drag up for the
+/// Shows a deck as a reel of full-height cards: drag up for the
 /// next card and down for the previous one, and swipe sideways or tap a side to step through a
 /// card's faces (term, definition, notes). The thresholds match packages/core/src/skim.ts.
+/// Rating a card schedules its next review with FSRS and moves on; swiping moves on without
+/// rating, like skipping on the web.
 struct DeckView: View {
   let deck: Deck
   @Environment(\.dismiss) private var dismiss
+  @Environment(StudyStore.self) private var study
 
   /// The card on screen. `deck.cards.count` is the end card.
   @State private var index = 0
@@ -19,6 +22,10 @@ struct DeckView: View {
   /// Counts face changes, to play a tick for each.
   @State private var faceSteps = 0
   @State private var faceAtDragStart: CGFloat = 0
+  /// This session's rating for each card, by position.
+  @State private var ratings: [Int: SRS.Rating] = [:]
+  @State private var speaker = CardSpeaker()
+  @AppStorage("autoPlayAudio") private var autoPlayAudio = false
 
   private static let cardGap: CGFloat = 16
   private static let advanceDistance: CGFloat = 72  // SKIM_CLASSIC_ADVANCE_PX
@@ -29,7 +36,14 @@ struct DeckView: View {
   private var count: Int { deck.cards.count }
   private var labels: CardLabels { deck.labels ?? CardLabels() }
   private var faceIndex: Int { faceByCard[index] ?? 0 }
-  private var faceCount: Int { index < count ? deck.cards[index].faces(labels).count : 0 }
+  private var currentFaces: [CardFace] { index < count ? faces(at: index) : [] }
+  private var faceCount: Int { currentFaces.count }
+  private var speechTaskID: String { "\(autoPlayAudio)-\(index)-\(faceIndex)" }
+
+  private func faces(at slot: Int) -> [CardFace] {
+    let card = deck.cards[slot]
+    return card.faces(labels, langs: deck.langs, personalMnemonic: study.mnemonics[card.id])
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -42,6 +56,7 @@ struct DeckView: View {
         GeometryReader { reel(size: $0.size) }
           .padding(.horizontal, 12)
           .padding(.bottom, 12)
+        ratingBar
       }
     }
     .background(Color(.systemGroupedBackground))
@@ -49,6 +64,25 @@ struct DeckView: View {
     .toolbar(.hidden, for: .tabBar)
     .sensoryFeedback(.impact(weight: .light), trigger: index)
     .sensoryFeedback(.selection, trigger: faceSteps)
+    .task(id: speechTaskID) {
+      guard autoPlayAudio, index < count else {
+        if !autoPlayAudio { speaker.stop() }
+        return
+      }
+      let faces = currentFaces
+      guard faceIndex < faces.count else { return }
+      let face = faces[faceIndex]
+      guard CardSpeech.canSpeak(label: face.label, text: face.text) else {
+        speaker.stop()
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(120))
+      guard !Task.isCancelled else { return }
+      speaker.speak(text: face.text, label: face.label, lang: face.lang, toggle: false)
+    }
+    .onDisappear {
+      speaker.stop()
+    }
   }
 
   // MARK: - Layout
@@ -83,6 +117,22 @@ struct DeckView: View {
         ProgressView(value: Double(position), total: Double(max(count, 1)))
           .tint(.accentColor)
       }
+
+      Button {
+        autoPlayAudio.toggle()
+        if !autoPlayAudio { speaker.stop() }
+      } label: {
+        Image(systemName: autoPlayAudio ? "speaker.wave.2.fill" : "speaker.slash")
+          .font(.body.weight(.semibold))
+          .foregroundStyle(autoPlayAudio ? Color.accentColor : Color.primary)
+          .frame(width: 40, height: 40)
+          .background(
+            autoPlayAudio ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
+            in: .circle
+          )
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(autoPlayAudio ? "Turn off auto-play audio" : "Turn on auto-play audio")
     }
     .padding(.horizontal, 16)
     .padding(.top, 8)
@@ -96,11 +146,18 @@ struct DeckView: View {
       ForEach(visible, id: \.self) { slot in
         Group {
           if slot == count {
-            EndCard(count: count, onRestart: restart)
+            EndCard(
+              count: count, rated: ratings.count,
+              remembered: ratings.values.filter { $0.rawValue >= SRS.Rating.good.rawValue }.count,
+              onRestart: restart)
           } else {
             ReelCard(
-              faces: deck.cards[slot].faces(labels),
-              progress: slot == index ? faceProgress : CGFloat(faceByCard[slot] ?? 0))
+              faces: faces(at: slot),
+              progress: slot == index ? faceProgress : CGFloat(faceByCard[slot] ?? 0),
+              speakingText: slot == index ? speaker.speakingText : nil,
+              onSpeak: { face in
+                speaker.speak(text: face.text, label: face.label, lang: face.lang, toggle: true)
+              })
           }
         }
         .frame(width: size.width, height: size.height)
@@ -120,6 +177,58 @@ struct DeckView: View {
     .accessibilityAction(named: "Previous card") { move(by: -1) }
     .accessibilityAction(named: "Next side") { stepFace(by: 1) }
     .accessibilityAction(named: "Previous side") { stepFace(by: -1) }
+  }
+
+  // MARK: - Rating
+
+  /// Again, Hard, Good and Easy, each with the wait it would give. Hidden on the end card but
+  /// keeps its space, so the cards don't resize.
+  private var ratingBar: some View {
+    let onCard = index < count
+    let cardID = onCard ? deck.cards[index].id : ""
+    return HStack(spacing: 8) {
+      ForEach(SRS.Rating.allCases) { rating in
+        Button {
+          rate(rating)
+        } label: {
+          VStack(spacing: 2) {
+            Text(rating.title)
+              .font(.subheadline.weight(.bold))
+              .foregroundStyle(rating.tint)
+            Text(onCard ? study.intervalLabel(cardID: cardID, rating: rating) : " ")
+              .font(.caption2.weight(.semibold))
+              .monospacedDigit()
+              .foregroundStyle(.secondary)
+          }
+          .frame(maxWidth: .infinity, minHeight: 52)
+          .background(
+            Color(.secondarySystemGroupedBackground),
+            in: .rect(cornerRadius: 16, style: .continuous)
+          )
+          .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+              .strokeBorder(ratings[index] == rating ? rating.tint : Color.primary.opacity(0.07))
+          }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+          onCard
+            ? "\(rating.title), next review in \(study.intervalLabel(cardID: cardID, rating: rating))"
+            : rating.title)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.bottom, 8)
+    .opacity(onCard ? 1 : 0)
+    .disabled(!onCard)
+    .accessibilityHidden(!onCard)
+  }
+
+  private func rate(_ rating: SRS.Rating) {
+    guard index < count else { return }
+    study.record(deckID: deck.id, cardID: deck.cards[index].id, rating: rating)
+    ratings[index] = rating
+    move(by: 1)
   }
 
   // MARK: - Gestures
@@ -202,6 +311,7 @@ struct DeckView: View {
       withAnimation(.easeOut(duration: 0.14)) { offset = 0 }
       return
     }
+    speaker.stop()
     withAnimation(.easeOut(duration: 0.2)) {
       index = target
       offset = 0
@@ -223,43 +333,97 @@ struct DeckView: View {
   }
 
   private func restart() {
+    speaker.stop()
     withAnimation(.easeInOut(duration: 0.25)) {
       index = 0
       offset = 0
       faceProgress = 0
       faceByCard = [:]
+      ratings = [:]
+    }
+  }
+}
+
+extension SRS.Rating {
+  var tint: Color {
+    switch self {
+    case .again: .red
+    case .hard: .orange
+    case .good: .green
+    case .easy: .blue
     }
   }
 }
 
 // MARK: - Cards
 
-private struct ReelCard: View {
-  let faces: [(label: String, text: String)]
+struct ReelCard: View {
+  let faces: [CardFace]
   /// Which face shows; fractional while swiping between faces.
   let progress: CGFloat
+  var speakingText: String? = nil
+  var onSpeak: ((CardFace) -> Void)? = nil
+  var badge: String? = nil
+  var deckFooter: (icon: String, title: String, onOpen: () -> Void)? = nil
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack {
+      HStack(spacing: 8) {
+        if let badge {
+          Text(badge.uppercased())
+            .font(.caption2.weight(.bold))
+            .tracking(0.8)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+        }
         Spacer()
         if faces.count > 1 { dots }
       }
-      .frame(height: 6)
+      .frame(minHeight: 22)
       .padding(.horizontal, 20)
-      .padding(.top, 22)
+      .padding(.top, 18)
 
       GeometryReader { geo in
         HStack(spacing: 0) {
-          ForEach(faces.indices, id: \.self) { face in
-            FaceSlide(label: faces[face].label, text: faces[face].text)
-              .frame(width: geo.size.width, height: geo.size.height)
-              .accessibilityHidden(face != Int(progress.rounded()))
+          ForEach(faces.indices, id: \.self) { idx in
+            let face = faces[idx]
+            FaceSlide(
+              face: face,
+              isSpeaking: speakingText == face.text,
+              onSpeak: { onSpeak?(face) }
+            )
+            .frame(width: geo.size.width, height: geo.size.height)
+            .accessibilityHidden(idx != Int(progress.rounded()))
           }
         }
         .offset(x: -progress * geo.size.width)
       }
       .clipped()
+
+      if let footer = deckFooter {
+        Button(action: footer.onOpen) {
+          HStack(spacing: 8) {
+            Text(footer.icon)
+              .font(.subheadline)
+            Text(footer.title)
+              .font(.subheadline.weight(.medium))
+              .lineLimit(1)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(.tertiary)
+          }
+          .foregroundStyle(.primary)
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
+          .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+      }
     }
     .padding(.bottom, 18)
     .background(
@@ -287,28 +451,43 @@ private struct ReelCard: View {
 }
 
 private struct FaceSlide: View {
-  let label: String
-  let text: String
+  let face: CardFace
+  let isSpeaking: Bool
+  let onSpeak: () -> Void
 
   var body: some View {
     VStack(spacing: 14) {
-      Text(label.uppercased())
+      Text(face.label.uppercased())
         .font(.caption2.weight(.heavy))
         .tracking(2)
         .foregroundStyle(.secondary)
-      MathText(text: text, isLatex: label.isLatexLabel, style: style, weight: .bold)
+      MathText(text: face.text, isLatex: face.label.isLatexLabel, style: style, weight: .bold)
         .multilineTextAlignment(.center)
         .minimumScaleFactor(0.5)
+      if CardSpeech.canSpeak(label: face.label, text: face.text) {
+        Button(action: onSpeak) {
+          Image(systemName: isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(isSpeaking ? Color.accentColor : Color.secondary)
+            .frame(width: 44, height: 44)
+            .background(
+              isSpeaking ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
+              in: .circle
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 6)
+        .accessibilityLabel(isSpeaking ? "Stop speaking" : "Speak")
+      }
     }
     .padding(.horizontal, 28)
     .padding(.vertical, 14)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .accessibilityElement(children: .combine)
   }
 
-  /// Smaller type for longer text, like the reel cards in monic-app.
+  /// Smaller type for longer text.
   private var style: Font.TextStyle {
-    switch text.count {
+    switch face.text.count {
     case ...40: .largeTitle
     case ...90: .title
     default: .title3
@@ -318,6 +497,8 @@ private struct FaceSlide: View {
 
 private struct EndCard: View {
   let count: Int
+  let rated: Int
+  let remembered: Int
   let onRestart: () -> Void
 
   var body: some View {
@@ -332,6 +513,11 @@ private struct EndCard: View {
         .font(.title2.bold())
       Text(count == 1 ? "You went through 1 card." : "You went through all \(count) cards.")
         .foregroundStyle(.secondary)
+      if rated > 0 {
+        Text("You remembered \(remembered) of \(rated) rated. Each one's next review is scheduled.")
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+      }
       Button("Start Over", action: onRestart)
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
@@ -361,4 +547,5 @@ private struct EndCard: View {
           Card(term: "gato", definition: "cat", mnemonic: ""),
         ]))
   }
+  .environment(StudyStore())
 }

@@ -16,6 +16,12 @@ struct Account: Equatable {
   }
 }
 
+struct CardFace: Hashable {
+  let label: String
+  let text: String
+  let lang: String?
+}
+
 struct Card: Identifiable, Codable, Hashable {
   var id = UUID().uuidString
   var term: String
@@ -23,9 +29,12 @@ struct Card: Identifiable, Codable, Hashable {
   var mnemonic: String
 
   /// The sides a card steps through: the term, then the definition and notes when present.
-  func faces(_ labels: CardLabels) -> [(label: String, text: String)] {
-    [(labels.term, term), (labels.definition, definition), (labels.notes, mnemonic)]
-      .filter { !$0.text.isEmpty }
+  func faces(_ labels: CardLabels, langs: CardLanguages? = nil) -> [CardFace] {
+    [
+      CardFace(label: labels.term, text: term, lang: langs?.term),
+      CardFace(label: labels.definition, text: definition, lang: langs?.definition),
+      CardFace(label: labels.notes, text: mnemonic, lang: langs?.notes),
+    ].filter { !$0.text.isEmpty }
   }
 }
 
@@ -34,6 +43,13 @@ struct CardLabels: Codable, Hashable {
   var term = "Term"
   var definition = "Definition"
   var notes = "Mnemonics"
+}
+
+/// Optional BCP-47 language hints per card side, from Firestore `fieldConfigs`.
+struct CardLanguages: Codable, Hashable {
+  var term: String?
+  var definition: String?
+  var notes: String?
 }
 
 extension String {
@@ -49,6 +65,8 @@ struct Deck: Identifiable, Codable, Hashable {
   var cards: [Card]
   /// Set for decks read from Firestore; generated decks use the default labels.
   var labels: CardLabels?
+  /// Optional per-side language hints read from Firestore `fieldConfigs`.
+  var langs: CardLanguages?
   /// The deck's emoji, for decks read from Firestore.
   var icon: String?
   /// Whether MnemoCard publishes the deck, for decks read from Firestore.
@@ -79,6 +97,7 @@ extension Deck {
     isOfficial = data["isOfficial"] as? Bool
     let layout = FieldLayout(data["fieldConfigs"] as? [[String: Any]] ?? [])
     labels = layout.labels
+    langs = layout.langs
     cards = rawCards.compactMap { card in
       guard let faces = layout.faces(card["content"] as? [String] ?? []) else { return nil }
       return Card(
@@ -169,6 +188,13 @@ private struct FieldLayout {
     return (term, definition, notes.joined(separator: "\n"))
   }
 
+  var langs: CardLanguages {
+    let notesLang = fields.indices
+      .first { $0 != subject && $0 != target && isText($0) }
+      .flatMap(lang)
+    return CardLanguages(term: lang(subject), definition: lang(target), notes: notesLang)
+  }
+
   private func isText(_ index: Int) -> Bool {
     index >= fields.count || (fields[index]["type"] as? String ?? "text") == "text"
   }
@@ -177,5 +203,11 @@ private struct FieldLayout {
     guard index < fields.count, let label = fields[index]["label"] as? String, !label.isEmpty
     else { return nil }
     return label
+  }
+
+  private func lang(_ index: Int) -> String? {
+    guard index < fields.count, let lang = fields[index]["lang"] as? String, !lang.isEmpty
+    else { return nil }
+    return lang
   }
 }
