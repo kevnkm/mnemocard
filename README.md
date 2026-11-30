@@ -13,7 +13,7 @@ It generates decks on your device with **Gemini Nano** (Chrome and Android) or *
 | --- | --- | --- | --- |
 | Web (Chrome) | Gemini Nano (Prompt API) | Gemini via Firebase AI Logic | Full app |
 | iOS (SwiftUI) | Apple Foundation Models | Gemini via Firebase AI Logic | Deck generation and flashcards |
-| Android (Compose) | Gemini Nano (ML Kit / AICore) | Gemini via Firebase AI Logic | Deck generation and flashcards |
+| Android (Compose) | Gemini Nano 4 preview, else stable Gemini Nano (ML Kit / AICore) | Gemini via Firebase AI Logic | Deck generation and flashcards |
 
 The web app has the full study experience (FSRS scheduling, AI semantic grading, unified Firestore deck library). The native apps currently cover hybrid deck generation and flashcard study.
 
@@ -27,8 +27,8 @@ The web app has the full study experience (FSRS scheduling, AI semantic grading,
 | Authentication (Google) | [`apps/web/src/lib/cloud-decks.ts`](apps/web/src/lib/cloud-decks.ts) | Anyone can browse and study decks; Google Sign-In is required to create, edit, or delete decks |
 | Cloud Firestore | [`apps/web/src/lib/cloud-decks.ts`](apps/web/src/lib/cloud-decks.ts), [`firestore.rules`](firestore.rules) | Stores all decks in a unified `decks/{deckId}` collection with an offline cache. Anyone can browse and study decks; security rules ensure only each deck's owner can edit or delete it. |
 | Hosting | [`firebase.json`](firebase.json) | Serves the web app, deployed by [CI](.github/workflows/ci.yml) |
-| AI Logic, App Check, Remote Config (iOS) | [`apps/ios/MnemoCard/HybridAI.swift`](apps/ios/MnemoCard/HybridAI.swift) | Apple Foundation Models on-device, Gemini fallback; App Attest |
-| AI Logic, App Check, Remote Config (Android) | [`apps/android/app/src/main/java/com/mnemocard/app/HybridAI.kt`](apps/android/app/src/main/java/com/mnemocard/app/HybridAI.kt) | `PREFER_ON_DEVICE` with Gemini Nano; Play Integrity |
+| AI Logic, App Check, Remote Config (iOS) | [`apps/ios/MnemoCard/HybridAI.swift`](apps/ios/MnemoCard/HybridAI.swift) | Apple Foundation Models on-device, falling back to Gemini when the on-device model is unavailable or fails on a request; App Attest |
+| AI Logic, App Check, Remote Config (Android) | [`apps/android/app/src/main/java/com/mnemocard/app/HybridAI.kt`](apps/android/app/src/main/java/com/mnemocard/app/HybridAI.kt) | `PREFER_ON_DEVICE` with Gemini Nano 4 (`OnDeviceModelOption.PREVIEW`) where AICore offers it, otherwise the stable Gemini Nano; Play Integrity |
 | Authentication, Firestore (iOS, Android) | [`DeckStore.swift`](apps/ios/MnemoCard/DeckStore.swift), [`DeckStore.kt`](apps/android/app/src/main/java/com/mnemocard/app/DeckStore.kt) | Same deck format and sync rules as the web app ([`deck-sync.ts`](packages/core/src/deck-sync.ts)) |
 
 The deck generator is in [`apps/web/src/pages/editor-page.tsx`](apps/web/src/pages/editor-page.tsx). After each generation it shows how long the request took and whether it ran on-device or in the cloud.
@@ -131,6 +131,8 @@ Requirements: Android Studio with JDK 17 or later. On-device generation needs a 
 3. Open [`apps/android`](apps/android) in Android Studio and run.
 4. **App Check:** debug builds log a debug token to Logcat; register it under **App Check → Manage debug tokens**. Release builds use **Play Integrity**.
 5. **Remote Config (optional):** `android_cloud_model` sets the cloud model.
+
+The app asks AICore for the preview on-device model, Gemini Nano 4. That model needs a supported device enrolled in the [AICore Developer Preview](https://developers.google.com/ml-kit/genai/aicore-dev-preview). Other devices use the stable Gemini Nano. When a deck comes from the device, the result label shows which model ran, for example `nano-v4-full`.
 
 The on-device model isn't downloaded automatically. When it's downloadable, the deck generator shows a **Download Gemini Nano** button. Until then, requests go to the cloud. On-device output is limited, so larger decks are more likely to come from the cloud.
 

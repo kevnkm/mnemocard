@@ -6,30 +6,22 @@ import { EXTRA_SEED_DECKS } from './extra-seed-decks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DEFAULT_MONIC_DECKS_DIR = path.resolve(ROOT_DIR, '../monic-decks');
-
-const LEGACY_STARTER_IDS = [
-  'starter-neuro-memory',
-  'starter-japanese-n3',
-  'starter-cs-systems',
-  'starter-gre-vocab',
-  'starter-calculus-essentials',
-  'starter-stoic-philosophy',
-];
 
 function parseArgs(argv) {
   const args = {
     dryRun: false,
     credentials: process.env.GOOGLE_APPLICATION_CREDENTIALS || '',
     projectId: process.env.FIREBASE_PROJECT_ID || '',
-    monicDecksDir: DEFAULT_MONIC_DECKS_DIR,
+    decksDir: '',
+    mediaBaseUrl: '',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') args.dryRun = true;
     else if (arg === '--credentials' && argv[i + 1]) args.credentials = argv[++i];
     else if (arg === '--project' && argv[i + 1]) args.projectId = argv[++i];
-    else if (arg === '--monic-decks' && argv[i + 1]) args.monicDecksDir = path.resolve(argv[++i]);
+    else if (arg === '--decks-dir' && argv[i + 1]) args.decksDir = path.resolve(argv[++i]);
+    else if (arg === '--media-base-url' && argv[i + 1]) args.mediaBaseUrl = argv[++i].replace(/\/+$/, '');
   }
   return args;
 }
@@ -91,14 +83,15 @@ function parseCsv(csvText) {
   return rows.filter((r) => r.some((cell) => cell.trim().length > 0));
 }
 
-function resolveMediaValue(deckId, fieldType, raw) {
+function resolveMediaValue(deckId, fieldType, raw, mediaBaseUrl) {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return '';
   if (
+    mediaBaseUrl &&
     (fieldType === 'image' || fieldType === 'audio' || fieldType === 'video') &&
     trimmed.startsWith('media/')
   ) {
-    return `https://cdn.jsdelivr.net/gh/monichq/monic-decks@main/decks/${deckId}/${trimmed}`;
+    return `${mediaBaseUrl}/decks/${deckId}/${trimmed}`;
   }
   return trimmed;
 }
@@ -121,14 +114,14 @@ function buildSearchKeywords(deck, maxTokens = 40) {
   return Array.from(tokens).slice(0, maxTokens);
 }
 
-function loadMonicDecks(monicDecksDir) {
-  const indexPath = path.join(monicDecksDir, 'index.json');
+function loadExternalDecks(decksDir, mediaBaseUrl) {
+  const indexPath = path.join(decksDir, 'index.json');
   const indexJson = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
   const entries = Array.isArray(indexJson) ? indexJson : indexJson.decks || [];
   const now = new Date().toISOString();
 
   return entries.map((entry) => {
-    const deckDir = path.join(monicDecksDir, entry.path || `decks/${entry.id}`);
+    const deckDir = path.join(decksDir, entry.path || `decks/${entry.id}`);
     const meta = JSON.parse(fs.readFileSync(path.join(deckDir, 'deck.json'), 'utf8'));
     const csvRows = parseCsv(fs.readFileSync(path.join(deckDir, 'cards.csv'), 'utf8'));
     const [headers = [], ...dataRows] = csvRows;
@@ -150,7 +143,7 @@ function loadMonicDecks(monicDecksDir) {
       const content = fields.map((f, fIdx) => {
         const colIdx = columnIndices[fIdx];
         const raw = colIdx >= 0 ? cells[colIdx] : '';
-        return resolveMediaValue(meta.id, f.type || 'text', raw);
+        return resolveMediaValue(meta.id, f.type || 'text', raw, mediaBaseUrl);
       });
       return {
         id: cardId,
@@ -275,25 +268,11 @@ async function upsertDeck(projectId, accessToken, deck) {
   }
 }
 
-async function deleteDeck(projectId, accessToken, deckId) {
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    projectId
-  )}/databases/(default)/documents/decks/${encodeURIComponent(deckId)}`;
-
-  const res = await fetch(url, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-
-  if (!res.ok && res.status !== 404) {
-    throw new Error(`Failed to delete decks/${deckId} (${res.status}): ${await res.text()}`);
-  }
-}
-
-function loadAllSeedDecks(monicDecksDir) {
-  const monicDecks = fs.existsSync(path.join(monicDecksDir, 'index.json'))
-    ? loadMonicDecks(monicDecksDir)
-    : [];
+function loadAllSeedDecks(decksDir, mediaBaseUrl) {
+  const externalDecks =
+    decksDir && fs.existsSync(path.join(decksDir, 'index.json'))
+      ? loadExternalDecks(decksDir, mediaBaseUrl)
+      : [];
 
   const baseMs = Date.now();
   const extraDecks = EXTRA_SEED_DECKS.map((deck, idx) => {
@@ -312,11 +291,11 @@ function loadAllSeedDecks(monicDecksDir) {
     return full;
   });
 
-  // Interleave monic-decks and extra decks so page 1 spans all categories.
+  // Interleave external and built-in decks so page 1 spans all categories.
   const combined = [];
-  const maxLen = Math.max(monicDecks.length, extraDecks.length);
+  const maxLen = Math.max(externalDecks.length, extraDecks.length);
   for (let i = 0; i < maxLen; i += 1) {
-    if (monicDecks[i]) combined.push(monicDecks[i]);
+    if (externalDecks[i]) combined.push(externalDecks[i]);
     if (extraDecks[i]) combined.push(extraDecks[i]);
   }
   return combined.map((deck, idx) => {
@@ -327,7 +306,7 @@ function loadAllSeedDecks(monicDecksDir) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const decks = loadAllSeedDecks(args.monicDecksDir);
+  const decks = loadAllSeedDecks(args.decksDir, args.mediaBaseUrl);
 
   if (args.dryRun) {
     console.log(`[dry-run] Ready to seed ${decks.length} decks:`);
@@ -357,10 +336,6 @@ async function main() {
   for (const deck of decks) {
     await upsertDeck(projectId, accessToken, deck);
     console.log(`  ✓ decks/${deck.id} [${deck.category}/${deck.subject}] (${deck.title}, ${deck.cards.length} cards)`);
-  }
-
-  for (const legacyId of LEGACY_STARTER_IDS) {
-    await deleteDeck(projectId, accessToken, legacyId);
   }
 
   console.log('Done.');
