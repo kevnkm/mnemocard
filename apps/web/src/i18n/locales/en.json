@@ -352,7 +352,11 @@
     "decks_hint": "We picked these for your subjects. Add any to your Home.",
     "decks_empty": "No decks for these subjects yet. You can create your own or browse the library.",
     "decks_selected_one": "{{count}} deck selected",
-    "decks_selected_other": "{{count}} decks selected"
+    "decks_selected_other": "{{count}} decks selected",
+    "auth_title": "Save your progress",
+    "auth_hint": "Sign in to sync your decks, study plan, and review progress across devices. You can also skip this for now.",
+    "auth_skip": "Continue without signing in",
+    "auth_error": "Sign-in was cancelled or failed. You can try again or continue without signing in."
   },
   "my_decks": {
     "title": "My Decks",

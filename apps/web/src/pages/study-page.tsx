@@ -90,16 +90,18 @@ function CardsView({
   }, [currentCard, deck, isSwapped]);
 
   useEffect(() => {
-    if (!preferences.autoPlayAudio || !currentCard || isFinished) return;
-    const first = faces[0];
-    if (first?.content) {
-      const timer = setTimeout(() => speakField(first, faces), AUTO_PLAY_DELAY_MS);
+    if (!preferences.autoPlayAudio || !currentCard || isFinished || faces.length === 0) return;
+    const activeIndex = ((faceIndex % faces.length) + faces.length) % faces.length;
+    const activeFace = faces[activeIndex];
+    if (activeFace?.content && canSpeakField(activeFace, faces)) {
+      const timer = setTimeout(() => speakField(activeFace, faces), AUTO_PLAY_DELAY_MS);
       return () => {
         clearTimeout(timer);
         stopWebSpeech();
       };
     }
-  }, [preferences.autoPlayAudio, currentCard, isFinished, faces]);
+    stopWebSpeech();
+  }, [preferences.autoPlayAudio, currentCard, isFinished, faces, faceIndex]);
 
   const handleFlip = useCallback(
     (delta = 1) => {
@@ -368,6 +370,7 @@ function CardsView({
                               e.stopPropagation();
                               speakField(face, faces);
                             }}
+                            aria-label={t('common.speak')}
                             className="shrink-0 p-2 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                           >
                             <Volume2 className="w-5 h-5" />

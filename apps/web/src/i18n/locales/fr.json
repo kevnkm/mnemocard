@@ -352,7 +352,11 @@
     "decks_hint": "Choisis selon vos matières. Ajoutez-en à votre Accueil.",
     "decks_empty": "Pas encore de paquets pour ces matières. Créez le vôtre ou parcourez la bibliothèque.",
     "decks_selected_one": "{{count}} paquet sélectionné",
-    "decks_selected_other": "{{count}} paquets sélectionnés"
+    "decks_selected_other": "{{count}} paquets sélectionnés",
+    "auth_title": "Enregistrez votre progression",
+    "auth_hint": "Connectez-vous pour synchroniser vos paquets, votre plan d’étude et vos révisions sur tous vos appareils. Vous pouvez aussi passer cette étape.",
+    "auth_skip": "Continuer sans se connecter",
+    "auth_error": "La connexion a été annulée ou a échoué. Vous pouvez réessayer ou continuer sans vous connecter."
   },
   "my_decks": {
     "title": "Mes decks",

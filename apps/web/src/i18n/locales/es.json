@@ -352,7 +352,11 @@
     "decks_hint": "Los elegimos según tus materias. Añade los que quieras a tu Inicio.",
     "decks_empty": "Aún no hay mazos para estas materias. Puedes crear el tuyo o explorar la biblioteca.",
     "decks_selected_one": "{{count}} mazo seleccionado",
-    "decks_selected_other": "{{count}} mazos seleccionados"
+    "decks_selected_other": "{{count}} mazos seleccionados",
+    "auth_title": "Guarda tu progreso",
+    "auth_hint": "Inicia sesión para sincronizar tus mazos, tu plan de estudio y tu progreso entre dispositivos. También puedes omitirlo por ahora.",
+    "auth_skip": "Continuar sin iniciar sesión",
+    "auth_error": "Se canceló o falló el inicio de sesión. Puedes intentarlo de nuevo o continuar sin iniciar sesión."
   },
   "my_decks": {
     "title": "Mis mazos",

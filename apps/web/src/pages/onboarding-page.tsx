@@ -33,8 +33,10 @@ import {
 import { DeckListSkeleton } from '@/components/skeleton';
 import { StableLabel } from '@/components/stable-label';
 import { useI18n } from '@/i18n';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import {
   loadRecommendedDecks,
+  signInWithGoogle,
   toggleWebDeckInMyDecks,
   updateWebPreferences,
   useWebStore,
@@ -58,10 +60,9 @@ const ICONS: Record<AppIconName, React.ComponentType<{ className?: string }>> = 
   zap: Zap,
 };
 
-const STEPS = ['subjects', 'motivation', 'goal', 'interests', 'decks'] as const;
-type Step = (typeof STEPS)[number];
+type Step = 'subjects' | 'motivation' | 'goal' | 'interests' | 'decks' | 'auth';
 
-/** Number of recommended decks pre-selected on the last step. */
+/** Number of recommended decks pre-selected on the decks step. */
 const PRESELECT_DECKS = 3;
 
 const chip = (active: boolean) =>
@@ -79,8 +80,14 @@ const optionCard = (active: boolean) =>
 export default function OnboardingPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { preferences, decks, currentUid, recommendedDeckIds, recommendedStatus } =
+  const { preferences, decks, currentUid, authUser, recommendedDeckIds, recommendedStatus } =
     useWebStore();
+
+  // Include optional auth step at the end when Firebase is configured and user isn't signed in.
+  const [showAuthStep] = useState(() => isFirebaseConfigured && !authUser);
+  const steps: readonly Step[] = showAuthStep
+    ? ['subjects', 'motivation', 'goal', 'interests', 'decks', 'auth']
+    : ['subjects', 'motivation', 'goal', 'interests', 'decks'];
 
   // Answers are kept locally until the user finishes, then written in one update.
   const [stepIndex, setStepIndex] = useState(0);
@@ -89,8 +96,11 @@ export default function OnboardingPage() {
   const [dailyGoalMinutes, setDailyGoalMinutes] = useState(preferences.dailyGoalMinutes);
   const [interests, setInterests] = useState<string[]>(preferences.interests);
   const [selectedDeckIds, setSelectedDeckIds] = useState<Set<string> | null>(null);
+  const [addSelectedDecks, setAddSelectedDecks] = useState(true);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  const step: Step = STEPS[stepIndex]!;
+  const step: Step = steps[stepIndex]!;
 
   // Prefetch recommendations as soon as subjects are chosen, so the last step is instant.
   useEffect(() => {
@@ -124,7 +134,7 @@ export default function OnboardingPage() {
           ? interests.length >= REQUIRED_INTERESTS
           : true;
 
-  const isLastStep = stepIndex === STEPS.length - 1;
+  const isLastStep = stepIndex === steps.length - 1;
 
   // Saves whatever was answered; skipped steps keep their previous/default values.
   const finish = ({ addDecks }: { addDecks: boolean }) => {
@@ -141,15 +151,32 @@ export default function OnboardingPage() {
     navigate('/', { replace: true });
   };
 
+  const handleGoogleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const user = await signInWithGoogle();
+      if (user) {
+        finish({ addDecks: addSelectedDecks });
+      }
+    } catch {
+      setAuthError(t('onboarding.auth_error'));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const next = () => {
     if (!canContinue) return;
-    if (isLastStep) finish({ addDecks: true });
+    if (step === 'decks') setAddSelectedDecks(true);
+    if (isLastStep) finish({ addDecks: step === 'auth' ? addSelectedDecks : true });
     else setStepIndex(stepIndex + 1);
   };
 
-  /** Skips only the current step; skipping the last one finishes without adding decks. */
+  /** Skips only the current step; skipping the last one finishes without adding decks (or without signing in). */
   const skipStep = () => {
-    if (isLastStep) finish({ addDecks: false });
+    if (step === 'decks') setAddSelectedDecks(false);
+    if (isLastStep) finish({ addDecks: step === 'auth' ? addSelectedDecks : false });
     else setStepIndex(stepIndex + 1);
   };
 
@@ -172,7 +199,7 @@ export default function OnboardingPage() {
       <main className="max-w-2xl w-full mx-auto px-4 sm:px-6 pt-6 pb-28 flex-1 space-y-6">
         <div className="space-y-3">
           <div className="flex gap-1" aria-hidden="true">
-            {STEPS.map((s, i) => (
+            {steps.map((s, i) => (
               <div
                 key={s}
                 className={`h-1 flex-1 rounded-full ${i <= stepIndex ? 'bg-primary' : 'bg-muted'}`}
@@ -180,7 +207,7 @@ export default function OnboardingPage() {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            {t('onboarding.step', { current: stepIndex + 1, total: STEPS.length })}
+            {t('onboarding.step', { current: stepIndex + 1, total: steps.length })}
           </p>
           <div className="space-y-1">
             <h1 className="text-xl font-semibold">{t(`onboarding.${step}_title`)}</h1>
@@ -366,6 +393,57 @@ export default function OnboardingPage() {
               </ul>
             </div>
           ))}
+
+        {step === 'auth' && (
+          <div className="pt-2 space-y-4 max-w-sm mx-auto">
+            <div className="rounded-xl border border-border bg-card p-6 space-y-4 text-center">
+              <div className="w-12 h-12 mx-auto rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                <img src="/mnemocard.svg" alt="" className="w-7 h-7" />
+              </div>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="w-full h-11 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium flex items-center justify-center gap-2.5 hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M21.35 11.1h-9.18v2.98h5.27c-.23 1.24-.92 2.29-1.97 2.99v2.48h3.18c1.86-1.71 2.93-4.24 2.93-7.25 0-.41-.04-.81-.1-1.2h-.13Z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M12.17 22c2.66 0 4.89-.88 6.52-2.38l-3.18-2.48c-.88.59-2.01.94-3.34.94-2.57 0-4.74-1.73-5.52-4.06H3.37v2.55A9.83 9.83 0 0 0 12.17 22Z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M6.65 14.02a5.9 5.9 0 0 1 0-3.8V7.67H3.37a9.83 9.83 0 0 0 0 8.9l3.28-2.55Z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M12.17 6.16c1.45 0 2.75.5 3.77 1.48l2.83-2.83C17.05 3.21 14.82 2.24 12.17 2.24a9.83 9.83 0 0 0-8.8 5.43l3.28 2.55c.78-2.33 2.95-4.06 5.52-4.06Z"
+                    />
+                  </svg>
+                  <span>{t('auth.continue_google')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => finish({ addDecks: addSelectedDecks })}
+                  className="w-full h-10 px-4 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {t('onboarding.auth_skip')}
+                </button>
+              </div>
+              {authError && (
+                <p className="text-xs text-destructive" role="alert">
+                  {authError}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </main>
 
       <footer className="fixed bottom-0 inset-x-0 border-t border-border glass-panel">

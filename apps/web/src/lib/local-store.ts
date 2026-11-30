@@ -18,7 +18,6 @@ import { getFirebaseApp, getHybridAIClient, isFirebaseConfigured } from './fireb
 
 const STORAGE_KEYS = {
   DECKS: 'mnemocard_web_decks_v1',
-  LEGACY_SETS: 'mnemocard_web_sets_v1',
   PROGRESS: 'mnemocard_web_progress_v1',
   PREFS: 'mnemocard_web_prefs_v1',
   PINNED: 'mnemocard_web_pinned_v1',
@@ -65,17 +64,6 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   streakDays: 1,
   lastActiveDate: null,
 };
-
-function hasLegacyHardcodedInterests(parsed: Partial<UserPreferences>): boolean {
-  return (
-    parsed.onboardingCompleted === undefined &&
-    Array.isArray(parsed.interests) &&
-    parsed.interests.length === 3 &&
-    parsed.interests[0] === 'RPGs' &&
-    parsed.interests[1] === 'Anime' &&
-    parsed.interests[2] === 'Space'
-  );
-}
 
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -132,9 +120,7 @@ function mergeWithStarterDecks(decks: StudyDeck[], pinned: Set<string>, uid: str
 let pinnedDeckIds: Set<string> = readPinnedSet();
 
 function loadInitialSnapshot(): WebStoreSnapshot {
-  const savedDecks =
-    readJson<StudyDeck[] | null>(STORAGE_KEYS.DECKS, null) ??
-    readJson<StudyDeck[] | null>(STORAGE_KEYS.LEGACY_SETS, null);
+  const savedDecks = readJson<StudyDeck[] | null>(STORAGE_KEYS.DECKS, null);
   const storedDecks = Array.isArray(savedDecks) ? savedDecks : [];
   const localDecks = storedDecks;
   const progressMap = readJson<Record<string, LocalCardProgress>>(STORAGE_KEYS.PROGRESS, {});
@@ -147,11 +133,7 @@ function loadInitialSnapshot(): WebStoreSnapshot {
   const prefs: UserPreferences = {
     ...DEFAULT_PREFERENCES,
     ...savedPrefs,
-    interests: hasLegacyHardcodedInterests(savedPrefs)
-      ? []
-      : Array.isArray(savedPrefs.interests)
-        ? savedPrefs.interests
-        : [],
+    interests: Array.isArray(savedPrefs.interests) ? savedPrefs.interests : [],
   };
 
   return {
@@ -751,9 +733,5 @@ export function resetWebStore(): void {
   writeJson(STORAGE_KEYS.DECKS, []);
   writeJson(STORAGE_KEYS.PROGRESS, {});
   writeJson(STORAGE_KEYS.PREFS, nextPrefs);
-  if (typeof window !== 'undefined') {
-    window.localStorage.removeItem(STORAGE_KEYS.LEGACY_SETS);
-    window.localStorage.removeItem('mnemocard_web_catalog_v1');
-  }
   emit();
 }
