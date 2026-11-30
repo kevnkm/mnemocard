@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Deck media uploaded by signed-in users lives at users/{uid}/media/slot-{0..29}.
+// - Individual file reads are public so anyone studying a shared deck can load its media.
+// - Listing, uploading, and deleting are restricted to the authenticated non-anonymous owner.
+// - Fixed slot names hard-cap each user at 30 media files total; sizes are capped at
+//   2 MB (image) and 3 MB (audio).
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/media/{fileName} {
+      allow get: if true;
+      allow list: if isAuthenticatedOwner(uid);
+      allow create, update: if isAuthenticatedOwner(uid)
+        && fileName.matches('^slot-([0-9]|[12][0-9])$')
+        && isValidMedia(request.resource);
+      allow delete: if isAuthenticatedOwner(uid);
+    }
+
+    function isAuthenticatedOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isValidMedia(resource) {
+      return resource != null
+        && resource.contentType != null
+        && (
+          (resource.contentType.matches('image/(jpeg|png|webp|gif|avif)') && resource.size <= 2 * 1024 * 1024)
+          || (resource.contentType.matches('audio/.*') && resource.size <= 3 * 1024 * 1024)
+        );
+    }
+  }
+}

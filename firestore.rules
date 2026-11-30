@@ -5,6 +5,8 @@ rules_version = '2';
 // - Single-document reads are public; list queries are capped at 25 docs per load.
 // - Only non-anonymous authenticated users (Google Auth) can create, edit, or delete
 //   their own decks.
+// - Each user is hard-capped at 3 decks (tracked atomically via users/{uid}/meta/quota)
+//   and 100 cards per deck.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /decks/{deckId} {
@@ -12,7 +14,8 @@ service cloud.firestore {
       allow list: if request.query.limit != null && request.query.limit <= 25;
       allow create: if isAuthenticatedUser()
         && request.resource.data.ownerId == request.auth.uid
-        && isValidDeck(request.resource.data);
+        && isValidDeck(request.resource.data)
+        && isWithinDeckQuota(request.auth.uid, deckId);
       allow update: if isAuthenticatedUser()
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid
@@ -28,10 +31,23 @@ service cloud.firestore {
       allow delete: if isOwner(uid);
     }
 
+    // Per-user deck quota: tracks up to 3 active deck IDs, updated in a batch with deck create/delete.
+    match /users/{uid}/meta/quota {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['deckIds'])
+        && request.resource.data.deckIds is list
+        && request.resource.data.deckIds.size() <= 3;
+      allow delete: if isOwner(uid);
+    }
+
     // Legacy per-user path kept for native app compatibility.
     match /users/{uid}/decks/{deckId} {
       allow read, delete: if isOwner(uid);
-      allow create, update: if isOwner(uid) && isValidDeck(request.resource.data);
+      allow create: if isOwner(uid)
+        && isValidDeck(request.resource.data)
+        && isWithinDeckQuota(uid, deckId);
+      allow update: if isOwner(uid) && isValidDeck(request.resource.data);
     }
 
     function isSignedIn() {
@@ -45,6 +61,13 @@ service cloud.firestore {
 
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isWithinDeckQuota(uid, deckId) {
+      let quota = getAfter(/databases/$(database)/documents/users/$(uid)/meta/quota).data;
+      return quota.deckIds is list
+        && quota.deckIds.size() <= 3
+        && deckId in quota.deckIds;
     }
 
     function isValidProfile(p) {
@@ -68,7 +91,11 @@ service cloud.firestore {
         ])
         && deck.keys().hasAll(['title', 'cards', 'createdAt', 'updatedAt'])
         && deck.title is string && deck.title.size() <= 300
-        && deck.cards is list && deck.cards.size() <= 2000
+        && (!('description' in deck) || (deck.description is string && deck.description.size() <= 1000))
+        && (!('fieldConfigs' in deck) || (deck.fieldConfigs is list && deck.fieldConfigs.size() <= 12))
+        && (!('tags' in deck) || (deck.tags is list && deck.tags.size() <= 20))
+        && (!('searchKeywords' in deck) || (deck.searchKeywords is list && deck.searchKeywords.size() <= 100))
+        && deck.cards is list && deck.cards.size() <= 100
         && deck.createdAt is string && deck.updatedAt is string;
     }
   }
