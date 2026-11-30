@@ -375,6 +375,10 @@
     "intro_back_short": "Retour",
     "intro_back_title": "Tirez vers le bas pour revenir",
     "intro_back_hint": "Un oubli ? Ramenez la carte précédente à tout moment.",
+    "intro_flip_title_mouse": "Cliquez ou faites défiler sur le côté pour retourner",
+    "intro_rate_title_mouse": "Faites défiler vers le bas pour la carte suivante",
+    "intro_rate_hint_mouse": "Plus vous faites défiler, mieux vous la connaissiez. Arrêtez de défiler pour valider.",
+    "intro_back_title_mouse": "Faites défiler vers le haut pour revenir",
     "intro_done_title": "C’est tout le principe",
     "intro_done_hint": "Votre fil d’accueil mêle cartes à réviser et nouvelles cartes choisies pour vous."
   },

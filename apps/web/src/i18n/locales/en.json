@@ -375,6 +375,10 @@
     "intro_back_short": "Back",
     "intro_back_title": "Pull down to go back",
     "intro_back_hint": "Missed something? Bring the last card back anytime.",
+    "intro_flip_title_mouse": "Click or scroll sideways to flip",
+    "intro_rate_title_mouse": "Scroll down for the next card",
+    "intro_rate_hint_mouse": "The further you scroll, the better you knew it. Stop scrolling to lock it in.",
+    "intro_back_title_mouse": "Scroll up to go back",
     "intro_done_title": "That’s the whole idea",
     "intro_done_hint": "Your Home feed mixes cards due for review with new ones picked for you."
   },

@@ -368,6 +368,10 @@
     "intro_back_short": "戻る",
     "intro_back_title": "下に引いて前のカードへ",
     "intro_back_hint": "見逃しても、いつでも前のカードに戻れます。",
+    "intro_flip_title_mouse": "クリックまたは横スクロールでめくる",
+    "intro_rate_title_mouse": "下にスクロールして次のカードへ",
+    "intro_rate_hint_mouse": "スクロールするほど「よく覚えていた」になります。スクロールを止めると確定します。",
+    "intro_back_title_mouse": "上にスクロールして前のカードへ",
     "intro_done_title": "使い方はこれだけ",
     "intro_done_hint": "ホームのフィードには、復習するカードとおすすめの新しいカードが並びます。"
   },

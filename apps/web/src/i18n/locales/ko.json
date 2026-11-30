@@ -368,6 +368,10 @@
     "intro_back_short": "이전",
     "intro_back_title": "아래로 당겨서 이전 카드로",
     "intro_back_hint": "놓친 게 있나요? 언제든 이전 카드로 돌아갈 수 있어요.",
+    "intro_flip_title_mouse": "클릭하거나 옆으로 스크롤해서 뒤집기",
+    "intro_rate_title_mouse": "아래로 스크롤해서 다음 카드로",
+    "intro_rate_hint_mouse": "많이 스크롤할수록 잘 알았다는 뜻이에요. 스크롤을 멈추면 그대로 정해져요.",
+    "intro_back_title_mouse": "위로 스크롤해서 이전 카드로",
     "intro_done_title": "이게 전부예요",
     "intro_done_hint": "홈 피드에는 복습할 카드와 나를 위해 고른 새 카드가 함께 나와요."
   },

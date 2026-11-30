@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowDown, ArrowRight, ArrowUp, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  MousePointerClick,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { Rating, type SkimFace, type StudyDeck } from '@mnemocard/core';
 
 import { OnboardingSteps } from '@/components/onboarding-steps';
@@ -11,11 +20,26 @@ import { formatWebInterval } from '@/lib/local-store';
 export type OnboardingPhase = 'intro' | 'customize';
 
 type Tip = 'flip' | 'rate' | 'back';
-const TIPS: readonly { id: Tip; Icon: React.ComponentType<{ className?: string }> }[] = [
+type TipIcon = React.ComponentType<{ className?: string }>;
+const TOUCH_TIPS: readonly { id: Tip; Icon: TipIcon }[] = [
   { id: 'flip', Icon: ArrowRight },
   { id: 'rate', Icon: ArrowUp },
   { id: 'back', Icon: ArrowDown },
 ];
+const MOUSE_TIPS: readonly { id: Tip; Icon: TipIcon }[] = [
+  { id: 'flip', Icon: MousePointerClick },
+  { id: 'rate', Icon: ArrowDown },
+  { id: 'back', Icon: ArrowUp },
+];
+
+/** Desktop visitors (a mouse or trackpad) get the click-and-scroll walkthrough. */
+function prefersMouse(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  );
+}
 
 const textFace = (idx: number, label: string, content: string): SkimFace => ({
   idx,
@@ -61,7 +85,7 @@ const DEMO: readonly { card: WebReelCard; deck: Partial<StudyDeck>; faces: SkimF
   },
 ];
 
-/** One moment of the walkthrough. Finger position is a fraction of the card stage. */
+/** One moment of the walkthrough. Finger/mouse position is a fraction of the card stage. */
 type Frame = {
   tip: Tip | 'done';
   cardIdx: number;
@@ -75,6 +99,8 @@ type Frame = {
   fy: number;
   fShow: boolean;
   fDown: boolean;
+  /** Mouse wheel turning: 1 = scrolling down, -1 = up, 0 = still. */
+  wheel: 0 | 1 | -1;
 };
 
 type ScriptStep = { patch: Partial<Frame>; hold: number };
@@ -91,6 +117,7 @@ const START: Frame = {
   fy: 0.5,
   fShow: false,
   fDown: false,
+  wheel: 0,
 };
 
 /** Puts a finger down at (x, y): jump there hidden, fade in, then press. */
@@ -129,17 +156,56 @@ const SCRIPT: readonly ScriptStep[] = [
   { patch: { tip: 'done' }, hold: 0 },
 ];
 
+/**
+ * The same walkthrough with a mouse: click to flip, scroll down to rate (the further you
+ * scroll, the higher the gauge; resting the wheel locks it in), scroll up to go back.
+ * Mirrors useSkimWheel.
+ */
+const MOUSE_SCRIPT: readonly ScriptStep[] = [
+  { patch: { tip: 'flip' }, hold: 900 },
+  // Click the right side twice: term → definition → mnemonic.
+  { patch: { fx: 0.75, fy: 0.5, fShow: false }, hold: 60 },
+  { patch: { fShow: true }, hold: 450 },
+  { patch: { fDown: true }, hold: 150 },
+  { patch: { fDown: false, face: 1 }, hold: 1300 },
+  { patch: { fDown: true }, hold: 150 },
+  { patch: { fDown: false, face: 2 }, hold: 1500 },
+  // Scroll down: the gauge climbs Again → Hard → Good; the wheel rests and Good sticks.
+  { patch: { tip: 'rate', fx: 0.5, fy: 0.62 }, hold: 1000 },
+  { patch: { wheel: 1, offset: -30 }, hold: 380 },
+  { patch: { offset: -75, rating: Rating.Again }, hold: 600 },
+  { patch: { offset: -120, rating: Rating.Hard }, hold: 600 },
+  { patch: { offset: -160, rating: Rating.Good }, hold: 650 },
+  { patch: { wheel: 0 }, hold: 500 },
+  { patch: { offset: 0, rating: 0, cardIdx: 1, face: 0, dir: 1, from: -160 }, hold: 1500 },
+  // A long scroll for a card you know cold.
+  { patch: { wheel: 1, offset: -90, rating: Rating.Again }, hold: 380 },
+  { patch: { offset: -170, rating: Rating.Good }, hold: 380 },
+  { patch: { offset: -215, rating: Rating.Easy }, hold: 750 },
+  { patch: { wheel: 0 }, hold: 500 },
+  { patch: { offset: 0, rating: 0, cardIdx: 2, face: 0, dir: 1, from: -215 }, hold: 1500 },
+  // Scroll up to bring the previous card back.
+  { patch: { tip: 'back' }, hold: 900 },
+  { patch: { wheel: -1, offset: 40 }, hold: 380 },
+  { patch: { offset: 72 }, hold: 320 },
+  { patch: { wheel: 0, offset: 0, cardIdx: 1, face: 0, dir: -1, from: 72 }, hold: 1300 },
+  { patch: { fShow: false }, hold: 400 },
+  { patch: { tip: 'done' }, hold: 0 },
+];
+
 /** Folds the script up to `step` into the frame shown at that point. */
-function frameAt(step: number): Frame {
+function frameAt(script: readonly ScriptStep[], step: number): Frame {
   let frame = START;
-  for (let i = 0; i <= step && i < SCRIPT.length; i++) frame = { ...frame, ...SCRIPT[i]!.patch };
+  for (let i = 0; i <= step && i < script.length; i++) frame = { ...frame, ...script[i]!.patch };
   return frame;
 }
 
 const DRAG_TRANSITION = { duration: 0.5, ease: 'easeInOut' } as const;
+/** Wheel steps land quicker than a drag, like the live feed. */
+const WHEEL_TRANSITION = { duration: 0.25, ease: 'easeOut' } as const;
 
 /** Scripted, non-interactive demo of the feed gestures on sample cards. */
-function DemoReel({ frame }: { frame: Frame }) {
+function DemoReel({ frame, mouse }: { frame: Frame; mouse: boolean }) {
   const { t } = useI18n();
   const item = DEMO[frame.cardIdx]!;
   const next = DEMO[frame.cardIdx + 1];
@@ -186,7 +252,13 @@ function DemoReel({ frame }: { frame: Frame }) {
             }),
           }}
           exit="exit"
-          transition={frame.offset !== 0 ? DRAG_TRANSITION : { duration: 0.25, ease: 'easeOut' }}
+          transition={
+            frame.offset === 0
+              ? { duration: 0.25, ease: 'easeOut' }
+              : mouse
+                ? WHEEL_TRANSITION
+                : DRAG_TRANSITION
+          }
           className="absolute inset-0 z-10"
         >
           <ReelCard
@@ -208,8 +280,11 @@ function DemoReel({ frame }: { frame: Frame }) {
         </motion.div>
       </AnimatePresence>
 
-      {/* Ghost finger acting out the gesture. */}
-      <motion.div
+      {mouse ? (
+        <GhostMouse frame={frame} />
+      ) : (
+        /* Ghost finger acting out the gesture. */
+        <motion.div
         initial={false}
         animate={{
           left: `${frame.fx * 100}%`,
@@ -224,27 +299,106 @@ function DemoReel({ frame }: { frame: Frame }) {
         }
         style={{ marginLeft: -22, marginTop: -22 }}
         className="absolute z-40 w-11 h-11 rounded-full border-2 border-foreground/50 bg-foreground/15 backdrop-blur-[2px] shadow-lg"
-      />
+        />
+      )}
     </div>
+  );
+}
+
+/** Ghost mouse acting out clicks (left button lights up) and scrolls (the wheel turns). */
+function GhostMouse({ frame }: { frame: Frame }) {
+  const scrolling = frame.wheel !== 0;
+  const Chevron = frame.wheel < 0 ? ChevronUp : ChevronDown;
+
+  return (
+    <motion.div
+      initial={false}
+      animate={{
+        left: `${frame.fx * 100}%`,
+        top: `${frame.fy * 100}%`,
+        opacity: frame.fShow ? 1 : 0,
+        scale: frame.fDown ? 0.92 : 1,
+      }}
+      transition={
+        frame.fShow
+          ? { ...DRAG_TRANSITION, scale: { duration: 0.12 }, opacity: { duration: 0.2 } }
+          : { left: { duration: 0 }, top: { duration: 0 }, opacity: { duration: 0.2 } }
+      }
+      style={{ marginLeft: -16, marginTop: -24 }}
+      className="absolute z-40 w-8 h-12 drop-shadow-lg"
+    >
+      <svg viewBox="0 0 32 48" className="w-full h-full overflow-visible">
+        <rect
+          x="1"
+          y="1"
+          width="30"
+          height="46"
+          rx="15"
+          strokeWidth="2"
+          className="fill-card/85 stroke-foreground/60"
+        />
+        {/* Left button, lit while clicking. */}
+        <path
+          d="M16 1 A15 15 0 0 0 1 16 V19 H16 Z"
+          className="fill-foreground/45 transition-opacity duration-100"
+          style={{ opacity: frame.fDown ? 1 : 0 }}
+        />
+        <path d="M16 1 V19 M1 19 H31" strokeWidth="1.5" className="stroke-foreground/35 fill-none" />
+        <motion.rect
+          x="13.5"
+          y="6"
+          width="5"
+          height="9"
+          rx="2.5"
+          className="fill-foreground/70"
+          animate={{ y: scrolling ? [0, 3 * frame.wheel, 0] : 0 }}
+          transition={
+            scrolling ? { duration: 0.32, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.15 }
+          }
+        />
+      </svg>
+
+      {/* Which way the wheel is going. */}
+      <motion.div
+        className="absolute left-full top-1/2 ml-1.5 -mt-2.5 text-foreground/70"
+        animate={{
+          opacity: scrolling ? 1 : 0,
+          y: scrolling ? [0, 4 * frame.wheel, 0] : 0,
+        }}
+        transition={
+          scrolling
+            ? { opacity: { duration: 0.15 }, y: { duration: 0.32, repeat: Infinity, ease: 'easeInOut' } }
+            : { duration: 0.15 }
+        }
+      >
+        <Chevron className="w-5 h-5" strokeWidth={2.5} />
+      </motion.div>
+    </motion.div>
   );
 }
 
 function Intro({ onCustomize }: { onCustomize: () => void }) {
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
+  const [mouse] = useState(prefersMouse);
+  const script = mouse ? MOUSE_SCRIPT : SCRIPT;
+  const tips = mouse ? MOUSE_TIPS : TOUCH_TIPS;
   const [step, setStep] = useState(0);
-  const lastStep = SCRIPT.length - 1;
+  const lastStep = script.length - 1;
 
   useEffect(() => {
     if (reduceMotion || step >= lastStep) return;
-    const timer = setTimeout(() => setStep((s) => s + 1), SCRIPT[step]!.hold);
+    const timer = setTimeout(() => setStep((s) => s + 1), script[step]!.hold);
     return () => clearTimeout(timer);
-  }, [step, lastStep, reduceMotion]);
+  }, [step, lastStep, reduceMotion, script]);
 
   // With reduced motion, skip the animation: show a still card and every tip at once.
-  const frame = reduceMotion ? { ...START, tip: 'done' as const } : frameAt(step);
+  const frame = reduceMotion ? { ...START, tip: 'done' as const } : frameAt(script, step);
   const done = frame.tip === 'done';
-  const activeTipIdx = TIPS.findIndex((tip) => tip.id === frame.tip);
+  const activeTipIdx = tips.findIndex((tip) => tip.id === frame.tip);
+  // Mouse wording for the tips that differ from touch.
+  const titleKey = `onboarding.intro_${frame.tip}_title${mouse && !done ? '_mouse' : ''}`;
+  const hintKey = `onboarding.intro_${frame.tip}_hint${mouse && frame.tip === 'rate' ? '_mouse' : ''}`;
 
   return (
     <div className="w-full max-w-md h-full max-h-[720px] flex flex-col gap-4">
@@ -262,12 +416,12 @@ function Intro({ onCustomize }: { onCustomize: () => void }) {
       </div>
 
       <div className="relative flex-1 min-h-[260px]">
-        <DemoReel frame={frame} />
+        <DemoReel frame={frame} mouse={mouse} />
       </div>
 
       <div className="shrink-0 space-y-4">
         <ol className="flex items-center justify-center gap-2" aria-label={t('onboarding.intro_eyebrow')}>
-          {TIPS.map(({ id, Icon }, i) => {
+          {tips.map(({ id, Icon }, i) => {
             const active = id === frame.tip;
             const seen = done || i < activeTipIdx;
             return (
@@ -299,10 +453,8 @@ function Intro({ onCustomize }: { onCustomize: () => void }) {
               transition={{ duration: 0.2 }}
               className="absolute inset-x-0 top-0 space-y-1"
             >
-              <h1 className="text-lg font-semibold">{t(`onboarding.intro_${frame.tip}_title`)}</h1>
-              <p className="text-sm text-muted-foreground text-balance">
-                {t(`onboarding.intro_${frame.tip}_hint`)}
-              </p>
+              <h1 className="text-lg font-semibold">{t(titleKey)}</h1>
+              <p className="text-sm text-muted-foreground text-balance">{t(hintKey)}</p>
             </motion.div>
           </AnimatePresence>
         </div>
