@@ -108,12 +108,19 @@ struct ForYouFeedView: View {
   @State private var faceSteps = 0
   @State private var faceAtDragStart: CGFloat = 0
   @State private var speaker = CardSpeaker()
+  @AppStorage(ScrollSensitivity.storageKey) private var scrollSensitivity = ScrollSensitivity.defaultValue
 
   private static let cardGap: CGFloat = 16
-  private static let advanceDistance: CGFloat = 72
-  private static let flickVelocity: CGFloat = 500
-  private static let flickMinDistance: CGFloat = 20
+  private static let baseAdvanceDistance: CGFloat = 72
+  private static let baseFlickVelocity: CGFloat = 500
+  private static let baseFlickMinDistance: CGFloat = 20
   private static let rubberBand: CGFloat = 0.2
+
+  /// Swipe thresholds, eased or tightened by the user's scroll sensitivity.
+  private var sensitivity: CGFloat { CGFloat(ScrollSensitivity.normalized(scrollSensitivity)) }
+  private var advanceDistance: CGFloat { Self.baseAdvanceDistance / sensitivity }
+  private var flickVelocity: CGFloat { Self.baseFlickVelocity / sensitivity }
+  private var flickMinDistance: CGFloat { Self.baseFlickMinDistance / sensitivity }
   /// A sideways drag claims the gesture after 8pt, a vertical one after 16pt (as in monic).
   private static let sidewaysActivation: CGFloat = 8
   private static let verticalActivation: CGFloat = 16
@@ -359,11 +366,11 @@ struct ForYouFeedView: View {
     let pull = value.translation.height
     let velocity = value.velocity.height
     if pull < 0,
-      -pull >= Self.advanceDistance
-        || (-velocity >= Self.flickVelocity && -pull >= Self.flickMinDistance)
+      -pull >= advanceDistance
+        || (-velocity >= flickVelocity && -pull >= flickMinDistance)
     {
       move(by: 1)
-    } else if pull > 0, pull >= Self.advanceDistance || velocity >= Self.flickVelocity {
+    } else if pull > 0, pull >= advanceDistance || velocity >= flickVelocity {
       move(by: -1)
     } else {
       withAnimation(Self.snapBack) { offset = 0 }

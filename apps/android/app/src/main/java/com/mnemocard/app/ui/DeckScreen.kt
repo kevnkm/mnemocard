@@ -83,6 +83,7 @@ import com.mnemocard.app.CardSpeech
 import com.mnemocard.app.Deck
 import com.mnemocard.app.KEY_AUTO_PLAY_AUDIO
 import com.mnemocard.app.R
+import com.mnemocard.app.ScrollSettings
 import com.mnemocard.app.SPEECH_PREFS_NAME
 import com.mnemocard.app.Srs
 import com.mnemocard.app.StudyStore
@@ -350,9 +351,11 @@ private fun Reel(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val advance = with(density) { AdvanceDistance.toPx() }
-    val flickMin = with(density) { FlickMinDistance.toPx() }
-    val flickVelocity = FlickVelocityDp * density.density
+    // The user's scroll sensitivity eases or tightens how far/fast a swipe must go.
+    val sensitivity = ScrollSettings.sensitivity
+    val advance = with(density) { AdvanceDistance.toPx() } / sensitivity
+    val flickMin = with(density) { FlickMinDistance.toPx() } / sensitivity
+    val flickVelocity = FlickVelocityDp * density.density / sensitivity
     fun facesAt(slot: Int) = deck.cards[slot].let { it.faces(labels, deck.langs, mnemonics[it.id]) }
     fun faceCount(): Int = if (state.index < count) facesAt(state.index).size else 0
 

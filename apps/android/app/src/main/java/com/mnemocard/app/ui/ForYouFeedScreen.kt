@@ -74,6 +74,7 @@ import com.mnemocard.app.CommunityDecks
 import com.mnemocard.app.Deck
 import com.mnemocard.app.ExploreViewModel
 import com.mnemocard.app.R
+import com.mnemocard.app.ScrollSettings
 import com.mnemocard.app.rememberCardSpeaker
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -369,9 +370,11 @@ private fun FeedReel(
     val haptics = LocalHapticFeedback.current
     val speaker = rememberCardSpeaker()
     val count = feed.size
-    val advance = with(density) { FeedAdvanceDistance.toPx() }
-    val flickMin = with(density) { FeedFlickMinDistance.toPx() }
-    val flickVelocity = FeedFlickVelocityDp * density.density
+    // The user's scroll sensitivity eases or tightens how far/fast a swipe must go.
+    val sensitivity = ScrollSettings.sensitivity
+    val advance = with(density) { FeedAdvanceDistance.toPx() } / sensitivity
+    val flickMin = with(density) { FeedFlickMinDistance.toPx() } / sensitivity
+    val flickVelocity = FeedFlickVelocityDp * density.density / sensitivity
     val gap = with(density) { FeedCardGap.toPx() }
 
     fun faceCount() = if (state.index < count) feed[state.index].faces.size else 0

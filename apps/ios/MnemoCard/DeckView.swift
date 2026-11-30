@@ -26,12 +26,19 @@ struct DeckView: View {
   @State private var ratings: [Int: SRS.Rating] = [:]
   @State private var speaker = CardSpeaker()
   @AppStorage("autoPlayAudio") private var autoPlayAudio = false
+  @AppStorage(ScrollSensitivity.storageKey) private var scrollSensitivity = ScrollSensitivity.defaultValue
 
   private static let cardGap: CGFloat = 16
-  private static let advanceDistance: CGFloat = 72  // SKIM_CLASSIC_ADVANCE_PX
-  private static let flickVelocity: CGFloat = 500  // SKIM_FLICK_VELOCITY_PX_S
-  private static let flickMinDistance: CGFloat = 20  // SKIM_FLICK_MIN_PULL_PX
+  private static let baseAdvanceDistance: CGFloat = 72  // SKIM_CLASSIC_ADVANCE_PX
+  private static let baseFlickVelocity: CGFloat = 500  // SKIM_FLICK_VELOCITY_PX_S
+  private static let baseFlickMinDistance: CGFloat = 20  // SKIM_FLICK_MIN_PULL_PX
   private static let rubberBand: CGFloat = 0.2
+
+  /// Swipe thresholds, eased or tightened by the user's scroll sensitivity.
+  private var sensitivity: CGFloat { CGFloat(ScrollSensitivity.normalized(scrollSensitivity)) }
+  private var advanceDistance: CGFloat { Self.baseAdvanceDistance / sensitivity }
+  private var flickVelocity: CGFloat { Self.baseFlickVelocity / sensitivity }
+  private var flickMinDistance: CGFloat { Self.baseFlickMinDistance / sensitivity }
 
   private var count: Int { deck.cards.count }
   private var labels: CardLabels { deck.labels ?? CardLabels() }
@@ -276,11 +283,11 @@ struct DeckView: View {
     let pull = value.translation.height
     let velocity = value.velocity.height
     if pull < 0,
-      -pull >= Self.advanceDistance
-        || (-velocity >= Self.flickVelocity && -pull >= Self.flickMinDistance)
+      -pull >= advanceDistance
+        || (-velocity >= flickVelocity && -pull >= flickMinDistance)
     {
       move(by: 1)
-    } else if pull > 0, pull >= Self.advanceDistance || velocity >= Self.flickVelocity {
+    } else if pull > 0, pull >= advanceDistance || velocity >= flickVelocity {
       move(by: -1)
     } else {
       withAnimation(.easeOut(duration: 0.14)) { offset = 0 }

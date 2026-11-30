@@ -6,6 +6,7 @@ struct ProfileView: View {
   @Environment(OnboardingStore.self) private var onboarding
   @State private var authBusy = false
   @State private var authError: String?
+  @AppStorage(ScrollSensitivity.storageKey) private var scrollSensitivity = ScrollSensitivity.defaultValue
 
   var body: some View {
     List {
@@ -64,6 +65,32 @@ struct ProfileView: View {
             Label("My Decks", systemImage: "rectangle.stack")
           }
         }
+      }
+
+      Section {
+        VStack(alignment: .leading, spacing: 8) {
+          LabeledContent("Scroll sensitivity") {
+            Text(ScrollSensitivity.label(scrollSensitivity))
+              .monospacedDigit()
+          }
+          Slider(
+            value: $scrollSensitivity,
+            in: ScrollSensitivity.range,
+            step: ScrollSensitivity.step
+          ) {
+            Text("Scroll sensitivity")
+          } minimumValueLabel: {
+            Text("Low").font(.caption).foregroundStyle(.secondary)
+          } maximumValueLabel: {
+            Text("High").font(.caption).foregroundStyle(.secondary)
+          }
+          .accessibilityValue(ScrollSensitivity.label(scrollSensitivity))
+        }
+        .padding(.vertical, 2)
+      } header: {
+        Text("Swiping")
+      } footer: {
+        Text("Higher sensitivity lets a shorter, slower swipe move to the next or previous card.")
       }
     }
     .navigationTitle("Profile")

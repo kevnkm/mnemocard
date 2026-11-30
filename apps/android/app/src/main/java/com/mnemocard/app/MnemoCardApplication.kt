@@ -12,5 +12,6 @@ class MnemoCardApplication : Application() {
         DeckStore.init(this)
         OnboardingStore.init(this)
         StudyStore.init(this)
+        ScrollSettings.init(this)
     }
 }
