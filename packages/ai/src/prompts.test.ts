@@ -5,6 +5,7 @@ import {
   buildEvaluateRecallPrompt,
   buildGenerateDeckPrompt,
   extractJsonObject,
+  findBlankColumns,
   normalizeCardMnemonic,
   normalizeGeneratedDeck,
   normalizeRecallOutput,
@@ -74,6 +75,40 @@ describe('prompt builders', () => {
     expect(buildGenerateDeckPrompt({ topicOrNotes: 'x', cardCount: 1 })).toContain('in English');
   });
 
+  const termDefinition: FieldConfig[] = [
+    { label: 'term', type: 'text', lang: 'en', role: 'subject' },
+    { label: 'definition', type: 'text', lang: 'en', role: 'target' },
+  ];
+
+  it('leaves memory hooks out of a deck with no memory-aid column', () => {
+    const p = buildGenerateDeckPrompt({
+      topicOrNotes: 'music theory',
+      cardCount: 5,
+      interests: ['basketball'],
+      fieldConfigs: termDefinition,
+    });
+    expect(p).not.toMatch(/mnemonic|memory hook|basketball/i);
+    expect(p).toContain('Column 1 holds only the term itself');
+    expect(p).toMatch(/no brackets/i);
+  });
+
+  it('keeps memory hooks in the memory-aid column', () => {
+    const p = buildGenerateDeckPrompt({
+      topicOrNotes: 'music theory',
+      cardCount: 5,
+      interests: ['basketball'],
+      fieldConfigs: [...termDefinition, { label: 'mnemonics', type: 'text', lang: 'en', role: 'none' }],
+    });
+    expect(p).toContain('basketball');
+    expect(p).toContain('only in column 3 (mnemonics)');
+  });
+
+  it('asks for a subject from the library list instead of a free-form one', () => {
+    const p = buildGenerateDeckPrompt({ topicOrNotes: 'music theory', cardCount: 5, fieldConfigs: termDefinition });
+    expect(p).toContain('- other: music-theory, cooking, business, trivia');
+    expect(p).not.toContain('"subject": "general"');
+  });
+
   it('includes the learner answer in the recall prompt', () => {
     const p = buildEvaluateRecallPrompt({
       term: 'ATP',
@@ -85,14 +120,45 @@ describe('prompt builders', () => {
 });
 
 describe('normalizeGeneratedDeck', () => {
-  const fallback = { topicOrNotes: 'Biology notes', cardCount: 2, category: 'science', subject: 'bio' };
+  const fallback = { topicOrNotes: 'Biology notes', cardCount: 2, category: 'science', subject: 'biology' };
 
   it('fills defaults for an empty response', () => {
     const deck = normalizeGeneratedDeck({}, fallback);
     expect(deck.title).toBe('Generated Study Deck');
     expect(deck.category).toBe('science');
-    expect(deck.subject).toBe('bio');
+    expect(deck.subject).toBe('biology');
     expect(deck.cards).toEqual([]);
+  });
+
+  describe('library placement', () => {
+    const place = (category?: string, subject?: string, base: { category?: string; subject?: string } = {}) => {
+      const deck = normalizeGeneratedDeck({ category, subject }, { topicOrNotes: 'x', cardCount: 1, ...base });
+      return [deck.category, deck.subject];
+    };
+
+    it('matches a loosely written subject to its library id and category', () => {
+      expect(place('other', 'Music Theory')).toEqual(['other', 'music-theory']);
+      expect(place('science', 'computer_science')).toEqual(['science', 'computer-science']);
+      expect(place('Other', 'Other > Music Theory')).toEqual(['other', 'music-theory']);
+    });
+
+    it('takes a subject written in the category field', () => {
+      expect(place('music theory', 'general')).toEqual(['other', 'music-theory']);
+    });
+
+    it('uses the subject’s own category when the two disagree', () => {
+      expect(place('science', 'statistics')).toEqual(['math', 'statistics']);
+    });
+
+    it('keeps a known category when no subject fits', () => {
+      expect(place('Humanities', 'geography')).toEqual(['humanities', '']);
+    });
+
+    it('never returns a category or subject outside the library', () => {
+      expect(place('music', 'jazz')).toEqual(['other', '']);
+      expect(place('music', 'jazz', { category: 'bogus', subject: 'nope' })).toEqual(['other', '']);
+      expect(place(undefined, undefined, { category: 'languages' })).toEqual(['languages', '']);
+    });
   });
 
   it('drops malformed cards and trims content', () => {
@@ -132,6 +198,40 @@ describe('normalizeGeneratedDeck', () => {
       ['apple', '사과', '', ''],
       ['pear', '', '', ''],
     ]);
+  });
+
+  it('drops cards left with no text', () => {
+    const deck = normalizeGeneratedDeck({ cards: [{ content: [' ', ''] }, { content: ['a', 'b'] }] }, fallback);
+    expect(deck.cards.map((c) => c.content)).toEqual([['a', 'b']]);
+  });
+});
+
+describe('findBlankColumns', () => {
+  it('counts the cards that left each writable column blank', () => {
+    const fields: FieldConfig[] = [
+      { label: 'term', type: 'text', lang: 'en', role: 'subject' },
+      { label: 'definition', type: 'text', lang: 'en', role: 'target' },
+      { label: 'formula', type: 'text', lang: 'en', role: 'none' },
+      { label: 'synonym', type: 'text', lang: 'en', role: 'none' },
+      { label: 'image', type: 'image', lang: 'en', role: 'none' },
+    ];
+    const cards = [
+      { content: ['tempo', 'the speed of music', '', 'pace', ''] },
+      { content: ['pitch', 'how high a note sounds', ' ', '', ''] },
+    ];
+    // The image column is never written by AI, so it isn't reported.
+    expect(findBlankColumns(fields, cards)).toEqual([
+      { field: 2, cards: 2 },
+      { field: 3, cards: 1 },
+    ]);
+  });
+
+  it('reports nothing when every column is filled', () => {
+    const fields: FieldConfig[] = [
+      { label: 'term', type: 'text', lang: 'en', role: 'subject' },
+      { label: 'definition', type: 'text', lang: 'en', role: 'target' },
+    ];
+    expect(findBlankColumns(fields, [{ content: ['a', 'b'] }])).toEqual([]);
   });
 });
 

@@ -1,7 +1,14 @@
-import { planColumns, type ColumnFillPlan, type FieldConfig } from '@mnemocard/core';
+import {
+  findMainTermIndex,
+  LIBRARY_CATEGORIES,
+  planColumns,
+  toFieldLabelId,
+  type ColumnFillPlan,
+  type FieldConfig,
+} from '@mnemocard/core';
 
 import { checkFilledCell } from './fill-checks';
-import { columnHeading, describeFillColumn } from './fill-prompt';
+import { columnHeading, columnName, describeFillColumn, MEMORY_AID_LABELS } from './fill-prompt';
 import type {
   EvaluateRecallInput,
   EvaluateRecallOutput,
@@ -33,9 +40,49 @@ export function describeDeckFields(fields: readonly FieldConfig[]): string[] {
   });
 }
 
+/**
+ * Rules that keep each generated value in its own column. Without them models
+ * pack a definition and a memory hook into the term ("Tempo: Speed [like running]")
+ * or write a definition as a mnemonic.
+ */
+function deckFieldRules(fields: readonly FieldConfig[], columns: readonly ColumnFillPlan[]): string[] {
+  const ref = (i: number) => `column ${i + 1} (${columnName(fields[i]!)})`;
+  const mainTerm = findMainTermIndex(fields);
+  const memoryAids = memoryAidColumns(fields, columns);
+  return [
+    'Rules:',
+    '- Each entry holds only what its column describes, as plain text with no brackets, labels, markdown or notes meant for another column.',
+    ...(mainTerm !== -1 && !columns[mainTerm]!.blocked
+      ? [`- Column ${mainTerm + 1} holds only the ${columnName(fields[mainTerm]!)} itself, with no definition or explanation.`]
+      : []),
+    memoryAids.length
+      ? `- Memory hooks, imagery and analogies go only in ${memoryAids.map(ref).join(' and ')}; every other column states facts plainly.`
+      : '- State facts plainly, with no memory tricks, imagery or analogies.',
+    '- If a column cannot apply to a card at all (e.g. a formula for a vocabulary word), write "" for it instead of forcing something in.',
+  ];
+}
+
+function memoryAidColumns(fields: readonly FieldConfig[], columns: readonly ColumnFillPlan[]): number[] {
+  return fields
+    .map((_, i) => i)
+    .filter((i) => !columns[i]!.blocked && MEMORY_AID_LABELS.has(toFieldLabelId(fields[i]!.label) ?? ''));
+}
+
+/** The library's categories and their subjects, one line each, for the model to pick from. */
+function libraryLines(): string[] {
+  return [
+    'Pick "category" and "subject" from this library (category: its subjects), using the ids exactly as written:',
+    ...LIBRARY_CATEGORIES.map((c) => `- ${c.id}: ${c.subjects.join(', ')}`),
+    'If no subject fits, set "subject" to "" and "category" to the closest category, or "other".',
+  ];
+}
+
 export function buildGenerateDeckPrompt(input: GenerateDeckInput): string {
   const language = input.language || 'English';
   const fields = input.fieldConfigs?.length ? input.fieldConfigs : null;
+  const columns = fields ? planColumns(fields) : null;
+  // Decks without fields get the classic term, definition and mnemonic card.
+  const writesMemoryAids = !fields || !columns || memoryAidColumns(fields, columns).length > 0;
   const interestsText =
     input.interests && input.interests.length > 0
       ? `Personalize mnemonic hooks around these user interests when helpful: ${input.interests.join(', ')}.`
@@ -49,26 +96,30 @@ export function buildGenerateDeckPrompt(input: GenerateDeckInput): string {
     .slice(0, MAX_EXISTING_TERMS);
 
   return [
-    `You are ${APP_NAME}, an expert learning-science and mnemonic tutor.`,
+    writesMemoryAids
+      ? `You are ${APP_NAME}, an expert learning-science and mnemonic tutor.`
+      : `You are ${APP_NAME}, an expert tutor who writes clear, accurate flashcards.`,
     fields
       ? `Generate a flashcard study deck of exactly ${input.cardCount} cards. Write the title and description in ${language}.`
       : `Generate a flashcard study deck of exactly ${input.cardCount} cards in ${language}.`,
-    ...(fields
+    ...(fields && columns
       ? [
           `Each card's "content" has exactly ${fields.length} entries, in this order, each in the language given:`,
           ...describeDeckFields(fields),
+          ...deckFieldRules(fields, columns),
         ]
       : []),
     ...(existing.length
       ? [`The deck already has cards for ${JSON.stringify(existing)}. Write cards for other items.`]
       : []),
-    interestsText,
+    ...(writesMemoryAids ? [interestsText] : []),
+    ...libraryLines(),
     'Return ONLY valid JSON matching this exact structure (no markdown fences):',
     '{',
     '  "title": "Short engaging deck title",',
     '  "description": "One-sentence summary of what the deck teaches",',
-    `  "category": "${input.category || 'other'}",`,
-    `  "subject": "${input.subject || 'general'}",`,
+    '  "category": "<category id>",',
+    '  "subject": "<subject id, or empty>",',
     '  "cards": [',
     '    {',
     `      "content": ${exampleContent}`,
@@ -123,6 +174,18 @@ export function normalizeCardMnemonic(raw: Partial<GenerateCardMnemonicOutput>):
   return { mnemonic };
 }
 
+/** A model reply that isn't the JSON asked for, or has nothing usable in it. */
+export class InvalidModelReplyError extends Error {
+  /** The reply as received, for debugging. */
+  readonly rawText?: string;
+
+  constructor(message: string, rawText?: string) {
+    super(message);
+    this.name = 'InvalidModelReplyError';
+    this.rawText = rawText;
+  }
+}
+
 export function extractJsonObject<T>(rawText: string): T {
   const cleaned = rawText
     .trim()
@@ -160,21 +223,60 @@ function keepValidCells(
   });
 }
 
+/** A library id as a model might write it: "Music Theory", "music_theory", "Other > Music Theory" → "music-theory". */
+function toLibraryId(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const last = value.split(/[>›/]/).pop() ?? '';
+  return last
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+interface LibraryPlacement {
+  category: string;
+  /** "" when no subject fits. */
+  subject: string;
+}
+
+function findSubject(value: unknown): LibraryPlacement | undefined {
+  const id = toLibraryId(value);
+  const category = id ? LIBRARY_CATEGORIES.find((c) => c.subjects.includes(id)) : undefined;
+  return category ? { category: category.id, subject: id } : undefined;
+}
+
+/**
+ * Matches a category and subject a model wrote to the library's own ids. A known
+ * subject decides the category, even one written in the category field; otherwise
+ * a known category is kept with no subject.
+ */
+function placeInLibrary(category: unknown, subject: unknown): LibraryPlacement | undefined {
+  const bySubject = findSubject(subject) ?? findSubject(category);
+  if (bySubject) return bySubject;
+  const id = toLibraryId(category);
+  const match = id ? LIBRARY_CATEGORIES.find((c) => c.id === id || toLibraryId(c.label) === id) : undefined;
+  return match ? { category: match.id, subject: '' } : undefined;
+}
+
 export function normalizeGeneratedDeck(
-  raw: Partial<GeneratedDeckOutput>,
+  raw: Partial<GeneratedDeckOutput> | null,
   fallback: GenerateDeckInput
 ): GeneratedDeckOutput {
-  const cards = Array.isArray(raw.cards) ? raw.cards : [];
+  const reply: Partial<GeneratedDeckOutput> = raw && typeof raw === 'object' ? raw : {};
+  const cards = Array.isArray(reply.cards) ? reply.cards : [];
   const fields = fallback.fieldConfigs?.length ? fallback.fieldConfigs : null;
   const columns = fields ? planColumns(fields) : null;
+  const placement = placeInLibrary(reply.category, reply.subject) ??
+    placeInLibrary(fallback.category, fallback.subject) ?? { category: 'other', subject: '' };
   return {
-    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : 'Generated Study Deck',
+    title: typeof reply.title === 'string' && reply.title.trim() ? reply.title.trim() : 'Generated Study Deck',
     description:
-      typeof raw.description === 'string' && raw.description.trim()
-        ? raw.description.trim()
+      typeof reply.description === 'string' && reply.description.trim()
+        ? reply.description.trim()
         : `Study deck generated from ${fallback.topicOrNotes.slice(0, 60)}`,
-    category: typeof raw.category === 'string' && raw.category.trim() ? raw.category.trim() : fallback.category || 'other',
-    subject: typeof raw.subject === 'string' && raw.subject.trim() ? raw.subject.trim() : fallback.subject || 'general',
+    category: placement.category,
+    subject: placement.subject,
     cards: cards
       .filter((c) => Array.isArray(c?.content) && c.content.length >= 2)
       .map((c) => {
@@ -183,8 +285,33 @@ export function normalizeGeneratedDeck(
           content: fields && columns ? keepValidCells(fields, columns, content) : content,
           mnemonic: c.mnemonic,
         };
-      }),
+      })
+      .filter((c) => c.content.some(Boolean)),
   };
+}
+
+export interface BlankColumn {
+  /** The column's index in the deck's fields. */
+  field: number;
+  /** How many of the cards have nothing in it. */
+  cards: number;
+}
+
+/**
+ * Columns generated cards left blank: the model found they don't apply to a card,
+ * or a value was dropped for the wrong language or format. Columns AI never writes
+ * (media, blocked) aren't listed, since the editor already warns about those.
+ */
+export function findBlankColumns(
+  fields: readonly FieldConfig[],
+  cards: readonly { content: readonly string[] }[]
+): BlankColumn[] {
+  const columns = planColumns(fields);
+  return fields.flatMap((_, i) => {
+    if (columns[i]!.blocked) return [];
+    const count = cards.filter((c) => !(c.content[i] ?? '').trim()).length;
+    return count ? [{ field: i, cards: count }] : [];
+  });
 }
 
 export function normalizeRecallOutput(raw: Partial<EvaluateRecallOutput>): EvaluateRecallOutput {

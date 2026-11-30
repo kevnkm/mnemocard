@@ -37,7 +37,8 @@ vi.mock('firebase/ai', () => ({
   },
 }));
 
-import { HybridInferenceMode, type FillFieldsInput } from './types';
+import { InvalidModelReplyError } from './prompts';
+import { HybridInferenceMode, type FillFieldsInput, type GenerateDeckStage } from './types';
 import { createWebHybridAIClient } from './web';
 
 function createFakeStream(chunks: unknown[], aggregated: unknown) {
@@ -274,11 +275,15 @@ describe('createWebHybridAIClient thought streaming', () => {
 
     async function paramsForDeck(mode: HybridInferenceMode, langs: string[]) {
       const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: mode });
-      await client.generateDeck({
-        topicOrNotes: 'Travel',
-        cardCount: 1,
-        fieldConfigs: langs.map((lang) => field('definition', lang)),
-      });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      // Only the request's parameters matter here; the canned cards may not fit every language.
+      await client
+        .generateDeck({
+          topicOrNotes: 'Travel',
+          cardCount: 1,
+          fieldConfigs: langs.map((lang) => field('definition', lang)),
+        })
+        .catch(() => undefined);
       return mockGetGenerativeModel.mock.lastCall![1];
     }
 
@@ -411,12 +416,171 @@ describe('createWebHybridAIClient language routing and fillFields', () => {
     expect(params.onDeviceParams.createOptions.expectedOutputs).toEqual([{ type: 'text', languages: ['en'] }]);
   });
 
+  function respondInTurn(...replies: string[]) {
+    for (const reply of replies) {
+      mockGenerateContentStream.mockResolvedValueOnce(
+        createFakeStream([{ candidates: [{ content: { parts: [{ text: reply }] } }] }], {
+          text: () => reply,
+          inferenceSource: 'on_device',
+        })
+      );
+    }
+  }
+
+  const goodDeck = JSON.stringify({ title: 'T', description: 'D', cards: [{ content: ['tempo', 'speed'] }] });
+
+  it('asks again when a deck reply is not valid JSON', async () => {
+    respondInTurn('{"title":"T","cards":[{"content":["tempo"', goodDeck);
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.PREFER_ON_DEVICE });
+
+    const result = await client.generateDeck({ topicOrNotes: 'music', cardCount: 1 });
+
+    expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
+    expect(result.data.cards.map((c) => c.content)).toEqual([['tempo', 'speed']]);
+  });
+
+  it('asks again when a deck reply has no usable cards', async () => {
+    respondInTurn(JSON.stringify({ title: 'T', cards: [{ content: ['only one'] }] }), goodDeck);
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.PREFER_ON_DEVICE });
+
+    const result = await client.generateDeck({ topicOrNotes: 'music', cardCount: 1 });
+
+    expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
+    expect(result.data.cards).toHaveLength(1);
+  });
+
+  it('gives up with an InvalidModelReplyError after two unusable replies', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    respondInTurn('not json', JSON.stringify({ title: 'T', cards: [] }));
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.PREFER_ON_DEVICE });
+
+    await expect(client.generateDeck({ topicOrNotes: 'music', cardCount: 1 })).rejects.toBeInstanceOf(
+      InvalidModelReplyError
+    );
+    expect(mockGenerateContentStream).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask again when the model call itself fails', async () => {
+    mockGenerateContentStream.mockRejectedValueOnce(new Error('App Check token is invalid'));
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.ONLY_IN_CLOUD });
+
+    await expect(client.generateDeck({ topicOrNotes: 'music', cardCount: 1 })).rejects.toThrow('App Check');
+    expect(mockGenerateContentStream).toHaveBeenCalledTimes(1);
+  });
+
   it('never leaves the device in only-on-device mode', async () => {
-    respondWith({ title: 'x', description: 'y', cards: [] }, 'on_device');
+    respondWith({ title: 'x', description: 'y', cards: [{ content: ['apple', '사과'] }] }, 'on_device');
     const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.ONLY_ON_DEVICE });
 
     await client.generateDeck({ topicOrNotes: 'fruit', cardCount: 1, fieldConfigs: [text('term'), text('definition', 'ko')] });
 
     expect(mockGetGenerativeModel.mock.calls[0]![1].mode).toBe('only_on_device');
+  });
+});
+
+describe('createWebHybridAIClient deck streaming', () => {
+  const fakeApp = {} as FirebaseApp;
+  const text = (label: string, lang = 'en'): FieldConfig => ({ label, type: 'text', lang, role: 'none' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetGenerativeModel.mockReturnValue({ generateContentStream: mockGenerateContentStream });
+  });
+
+  /** Queues one streamed reply, split into `chunks`, optionally after a thought part. */
+  function streamReply(chunks: string[], thought?: string) {
+    const parts = [
+      ...(thought ? [{ candidates: [{ content: { parts: [{ thought: true, text: thought }] } }] }] : []),
+      ...chunks.map((chunk) => ({ candidates: [{ content: { parts: [{ text: chunk }] } }] })),
+    ];
+    mockGenerateContentStream.mockResolvedValueOnce(
+      createFakeStream(parts, { text: () => chunks.join(''), inferenceSource: 'on_device' })
+    );
+  }
+
+  async function generate(input: Parameters<ReturnType<typeof createWebHybridAIClient>['generateDeck']>[0]) {
+    const client = createWebHybridAIClient({ firebaseApp: fakeApp, initialMode: HybridInferenceMode.PREFER_ON_DEVICE });
+    const calls: string[][][] = [];
+    const stages: GenerateDeckStage[] = [];
+    const result = await client.generateDeck(input, {
+      onCards: (cards) => calls.push(cards.map((c) => c.content)),
+      onStage: (stage) => stages.push(stage),
+    });
+    return { result, calls, streamed: calls.flat(), stages };
+  }
+
+  it('streams finished cards and stages as the reply arrives', async () => {
+    streamReply([
+      '{"title":"T","cards":[{"content":["tempo","speed"]},',
+      '{"content":["pitch","height"]},{"content":["ti',
+      'mbre","col',
+      'our"]}]}',
+    ]);
+
+    const { result, calls, streamed, stages } = await generate({ topicOrNotes: 'music', cardCount: 3 });
+
+    expect(calls).toEqual([[['tempo', 'speed']], [['pitch', 'height']], [['timbre', 'colour']]]);
+    expect(stages).toContainEqual({ stage: 'starting' });
+    expect(stages).toContainEqual({ stage: 'writing_card', index: 2, total: 3 });
+    expect(stages).toContainEqual({ stage: 'writing_card', index: 3, total: 3, term: 'timbre' });
+    expect(result.data.cards.map((c) => c.content)).toEqual(streamed);
+  });
+
+  it('reports the thinking heading', async () => {
+    streamReply(['{"title":"T","cards":[{"content":["a","b"]}]}'], '**Picking core terms**\n\nLooking at the basics.');
+
+    const { stages } = await generate({ topicOrNotes: 'music', cardCount: 1 });
+
+    expect(stages).toContainEqual({ stage: 'thinking', heading: 'Picking core terms' });
+  });
+
+  it('never streams a card that fails the checks', async () => {
+    const fieldConfigs = [text('term'), text('definition', 'ko')];
+    streamReply(['{"cards":[{"content":["apple","사과"]},{"content":["pear","a pear"]}]}']);
+    const first = await generate({ topicOrNotes: 'fruit', cardCount: 2, fieldConfigs });
+    expect(first.streamed).toEqual([
+      ['apple', '사과'],
+      ['pear', ''],
+    ]);
+    expect(first.result.data.cards.map((c) => c.content)).toEqual(first.streamed);
+
+    streamReply(['{"cards":[{"content":["사과",""]},{"content":["plum","자두"]}]}']);
+    const second = await generate({ topicOrNotes: 'fruit', cardCount: 2, fieldConfigs });
+    expect(second.streamed).toEqual([['plum', '자두']]);
+    expect(second.result.data.cards.map((c) => c.content)).toEqual([['plum', '자두']]);
+  });
+
+  it('keeps finished cards when the reply breaks off', async () => {
+    streamReply(['{"title":"T","cards":[{"content":["a","b"]},{"content":["c","d"]},{"content":["e"']);
+
+    const { result } = await generate({ topicOrNotes: 'x', cardCount: 3 });
+
+    expect(mockGenerateContentStream).toHaveBeenCalledTimes(1);
+    expect(result.data.cards).toHaveLength(2);
+    expect(result.data.title).toBe('T');
+  });
+
+  it('caps the card number at the count asked for', async () => {
+    streamReply(['{"cards":[{"content":["a","b"]},', '{"content":["c","d"]},{"content":["e"']);
+
+    const { stages } = await generate({ topicOrNotes: 'x', cardCount: 1 });
+
+    const writing = stages.filter((s) => s.stage === 'writing_card');
+    expect(writing.length).toBeGreaterThan(0);
+    expect(writing.every((s) => s.index === 1 && s.total === 1)).toBe(true);
+  });
+
+  it('announces a retry', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    streamReply(['not json']);
+    streamReply(['{"title":"T","cards":[{"content":["a","b"]}]}']);
+
+    const { stages } = await generate({ topicOrNotes: 'x', cardCount: 1 });
+
+    // React batches state updates made back to back, so "retrying" has to stay the
+    // stage until the second reply actually starts arriving.
+    const kinds = stages.map((s) => s.stage);
+    expect(kinds.filter((s) => s === 'starting' || s === 'retrying')).toEqual(['starting', 'retrying']);
+    expect(kinds[kinds.indexOf('retrying') + 1]).not.toBe('starting');
   });
 });

@@ -12,3 +12,4 @@ export * from './speech-text';
 export * from './today';
 export * from './seed-decks';
 export * from './deck-sync';
+export * from './row-cells';

@@ -18,6 +18,7 @@ import {
   buildEvaluateRecallPrompt,
   buildGenerateDeckPrompt,
   extractJsonObject,
+  InvalidModelReplyError,
   normalizeGeneratedDeck,
   normalizeRecallOutput,
 } from './prompts';
@@ -27,6 +28,7 @@ import {
   FILL_CELLS_JSON_SCHEMA,
   normalizeFillCells,
 } from './fill-prompt';
+import { latestThoughtHeading, scanDeckStream } from './deck-stream';
 import { fieldOutputLangs, planInference, toLangCode, type InferencePlan } from './output-languages';
 import {
   DEFAULT_CLOUD_MODEL,
@@ -36,7 +38,9 @@ import {
   type EvaluateRecallOutput,
   type FillFieldsInput,
   type FillFieldsOutput,
+  type GenerateDeckHandlers,
   type GenerateDeckInput,
+  type GeneratedCardDraft,
   type GeneratedDeckOutput,
   type GenerateStreamHandlers,
   type HybridAIClient,
@@ -54,6 +58,9 @@ export interface WebHybridAIConfig {
   reCaptchaEnterpriseSiteKey?: string;
   appCheckDebugToken?: string | boolean;
 }
+
+/** Requests per deck generation: the first, plus one more if its reply is unusable. */
+const DECK_ATTEMPTS = 2;
 
 const DECK_JSON_SCHEMA = {
   type: 'object',
@@ -129,6 +136,21 @@ const FILL_CELLS_FIREBASE_SCHEMA = Schema.object({
     }),
   },
 });
+
+/**
+ * The deck in a finished reply. A reply that isn't valid JSON, usually one that
+ * broke off, keeps the cards and fields it finished.
+ */
+function parseDeckReply(rawText: string, input: GenerateDeckInput): GeneratedDeckOutput {
+  let parsed: Partial<GeneratedDeckOutput>;
+  try {
+    parsed = extractJsonObject<Partial<GeneratedDeckOutput>>(rawText);
+  } catch {
+    const scan = scanDeckStream(rawText);
+    parsed = { ...scan.fields, cards: scan.cards } as Partial<GeneratedDeckOutput>;
+  }
+  return normalizeGeneratedDeck(parsed, input);
+}
 
 function toSdkInferenceMode(mode: HybridInferenceMode): InferenceMode {
   switch (mode) {
@@ -215,13 +237,14 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
     });
   }
 
-  async function runStructuredPrompt<T>(
+  /** Streams a prompt's reply, passing thoughts and response text on as they arrive. */
+  async function streamPrompt(
     prompt: string,
     outputLangs: readonly string[],
     responseConstraint?: object,
     responseSchema?: ReturnType<typeof Schema.object>,
     options?: GenerateStreamHandlers
-  ): Promise<{ parsed: T; telemetry: HybridTelemetry }> {
+  ): Promise<{ rawText: string; telemetry: HybridTelemetry }> {
     const startedAt = performance.now();
     const cloudModelName = resolveCloudModel();
     const model = getModel(
@@ -259,7 +282,7 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
     const outputTokenCount = usage?.candidatesTokenCount;
 
     return {
-      parsed: extractJsonObject<T>(rawText),
+      rawText,
       telemetry: {
         inferenceSource: source,
         inferenceMode: currentMode,
@@ -275,6 +298,17 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
     };
   }
 
+  async function runStructuredPrompt<T>(
+    ...args: Parameters<typeof streamPrompt>
+  ): Promise<{ parsed: T; telemetry: HybridTelemetry }> {
+    const { rawText, telemetry } = await streamPrompt(...args);
+    try {
+      return { parsed: extractJsonObject<T>(rawText), telemetry };
+    } catch {
+      throw new InvalidModelReplyError("The model's reply wasn't valid JSON.", rawText);
+    }
+  }
+
   return {
     getMode: () => currentMode,
     setMode: (mode) => {
@@ -283,21 +317,52 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
 
     async generateDeck(
       input: GenerateDeckInput,
-      options?: GenerateStreamHandlers
+      options?: GenerateDeckHandlers
     ): Promise<HybridResult<GeneratedDeckOutput>> {
       const prompt = buildGenerateDeckPrompt(input);
-      const { parsed, telemetry } = await runStructuredPrompt<Partial<GeneratedDeckOutput>>(
-        prompt,
-        // The title and description use `language`, and each field has its own.
-        [toLangCode(input.language), ...fieldOutputLangs(input.fieldConfigs ?? [])],
-        DECK_JSON_SCHEMA,
-        DECK_FIREBASE_SCHEMA,
-        options
-      );
-      return {
-        data: normalizeGeneratedDeck(parsed, input),
-        telemetry,
-      };
+      // The title and description use `language`, and each field has its own.
+      const outputLangs = [toLangCode(input.language), ...fieldOutputLangs(input.fieldConfigs ?? [])];
+      // Models, the on-device one especially, now and then reply with broken JSON
+      // or no usable cards. That rarely happens twice in a row, so ask once more.
+      let lastError: InvalidModelReplyError | undefined;
+      for (let attempt = 1; attempt <= DECK_ATTEMPTS; attempt++) {
+        // A retry stays "retrying" until the new reply arrives: a "starting" right after
+        // it would be batched into the same render and hide it.
+        options?.onStage?.(attempt > 1 ? { stage: 'retrying' } : { stage: 'starting' });
+        let streamedCount = 0;
+        const { rawText, telemetry } = await streamPrompt(prompt, outputLangs, DECK_JSON_SCHEMA, DECK_FIREBASE_SCHEMA, {
+          thinkingLevel: options?.thinkingLevel,
+          onThought: (summary, delta) => {
+            options?.onThought?.(summary, delta);
+            options?.onStage?.({ stage: 'thinking', heading: latestThoughtHeading(summary) });
+          },
+          onResponseChunk: (text, delta) => {
+            options?.onResponseChunk?.(text, delta);
+            const scan = scanDeckStream(text);
+            const finished = scan.cards.slice(streamedCount);
+            streamedCount = scan.cards.length;
+            // Checked one by one like the final result, so streamed cards match its first cards.
+            const cards = finished.length ? normalizeGeneratedDeck({ cards: finished as GeneratedCardDraft[] }, input).cards : [];
+            if (cards.length) options?.onCards?.(cards);
+            options?.onStage?.(
+              scan.inCards
+                ? {
+                    stage: 'writing_card',
+                    index: Math.min(scan.cards.length + 1, input.cardCount),
+                    total: input.cardCount,
+                    ...(scan.currentTerm ? { term: scan.currentTerm } : {}),
+                  }
+                : { stage: 'writing_details' }
+            );
+          },
+        });
+
+        const data = parseDeckReply(rawText, input);
+        if (data.cards.length > 0) return { data, telemetry };
+        lastError = new InvalidModelReplyError('The model returned no usable cards.', rawText);
+        console.warn(`[AI] Deck reply ${attempt} of ${DECK_ATTEMPTS} was unusable: ${lastError.message}`, rawText);
+      }
+      throw lastError!;
     },
 
     async fillFields(

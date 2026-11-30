@@ -10,11 +10,12 @@ import type { FillFieldsInput, FillFieldsOutput, FilledCell } from './types';
 const APP_NAME = 'MnemoCard';
 
 /** Labels whose cells are memory aids, which the learner's interests can shape. */
-const MEMORY_AID_LABELS: ReadonlySet<string> = new Set(['mnemonics', 'story', 'analogy', 'acronym']);
+export const MEMORY_AID_LABELS: ReadonlySet<string> = new Set(['mnemonics', 'story', 'analogy', 'acronym']);
 
 const SAMPLE_MAX_CHARS = 160;
 
-function columnName(field: FieldConfig): string {
+/** A column's name in a prompt, e.g. "key takeaway". */
+export function columnName(field: FieldConfig): string {
   const id = toFieldLabelId(field.label);
   return id ? id.replace(/_/g, ' ') : field.label.trim();
 }

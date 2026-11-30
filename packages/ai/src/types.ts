@@ -31,6 +31,25 @@ export interface GenerateStreamHandlers {
   thinkingLevel?: ThinkingLevelOption;
 }
 
+/** What a deck generation is doing, for status text. */
+export type GenerateDeckStage =
+  | { stage: 'starting' }
+  /** The model's own heading from its thought summary, when it has one. */
+  | { stage: 'thinking'; heading?: string }
+  | { stage: 'writing_details' }
+  /** `index` is the 1-based card being written, never more than `total`. */
+  | { stage: 'writing_card'; index: number; total: number; term?: string }
+  | { stage: 'retrying' };
+
+export interface GenerateDeckHandlers extends GenerateStreamHandlers {
+  onStage?: (stage: GenerateDeckStage) => void;
+  /**
+   * Cards finished since the last call, checked the same way as the final result.
+   * The final result's cards start with every card passed here, in order.
+   */
+  onCards?: (cards: GeneratedCardDraft[]) => void;
+}
+
 export interface HybridTelemetry {
   inferenceSource: HybridInferenceSource;
   inferenceMode: HybridInferenceMode;
@@ -142,7 +161,7 @@ export interface HybridAIClient {
   setMode(mode: HybridInferenceMode): void;
   generateDeck(
     input: GenerateDeckInput,
-    options?: GenerateStreamHandlers
+    options?: GenerateDeckHandlers
   ): Promise<HybridResult<GeneratedDeckOutput>>;
   fillFields(
     input: FillFieldsInput,
