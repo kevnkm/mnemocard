@@ -71,9 +71,10 @@ function memoryAidColumns(fields: readonly FieldConfig[], columns: readonly Colu
 /** The library's categories and their subjects, one line each, for the model to pick from. */
 function libraryLines(): string[] {
   return [
-    'Pick "category" and "subject" from this library (category: its subjects), using the ids exactly as written:',
+    'Pick the most specific "category" and "subject" from this library (category: its subjects), using the ids exactly as written:',
     ...LIBRARY_CATEGORIES.map((c) => `- ${c.id}: ${c.subjects.join(', ')}`),
-    'If no subject fits, set "subject" to "" and "category" to the closest category. If nothing fits at all, set both to "other".',
+    'Decks teaching a language\'s words, phrases, or grammar go under "languages" with that language as "subject" (e.g. Japanese travel vocabulary -> "languages" / "japanese").',
+    'If a category fits but no subject does, set "subject" to "". Use "other" / "other" only when nothing in the library fits.',
   ];
 }
 
@@ -242,7 +243,8 @@ interface LibraryPlacement {
 
 function findSubject(value: unknown): LibraryPlacement | undefined {
   const id = toLibraryId(value);
-  const category = id ? LIBRARY_CATEGORIES.find((c) => c.subjects.includes(id)) : undefined;
+  if (!id || id === 'other') return undefined;
+  const category = LIBRARY_CATEGORIES.find((c) => c.subjects.includes(id));
   return category ? { category: category.id, subject: id } : undefined;
 }
 

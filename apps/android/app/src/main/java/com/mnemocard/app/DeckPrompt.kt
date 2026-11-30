@@ -26,9 +26,10 @@ object DeckPrompt {
             "- The term holds only the term itself, with no definition or explanation.",
             "- Memory hooks, imagery and analogies go only in the mnemonic; the definition states facts plainly.",
             hooks,
-            "Pick \"category\" and \"subject\" from this library (category: its subjects), using the ids exactly as written:",
+            "Pick the most specific \"category\" and \"subject\" from this library (category: its subjects), using the ids exactly as written:",
         ) + library + listOf(
-            "If no subject fits, set \"subject\" to \"\" and \"category\" to the closest category. If nothing fits at all, set both to \"other\".",
+            "Decks teaching a language's words, phrases, or grammar go under \"languages\" with that language as \"subject\" (e.g. Japanese travel vocabulary -> \"languages\" / \"japanese\").",
+            "If a category fits but no subject does, set \"subject\" to \"\". Use \"other\" / \"other\" only when nothing in the library fits.",
             "Return ONLY valid JSON matching this exact structure (no markdown fences):",
             "{",
             "  \"title\": \"Short engaging deck title\",",
@@ -110,11 +111,13 @@ object DeckPrompt {
         val catalog = OnboardingCatalog.subjectCategories
         for (value in listOf(subject, category)) {
             val id = libraryId(value)
-            if (id.isEmpty()) continue
+            if (id.isEmpty() || id == "other") continue
             catalog.firstOrNull { id in it.subjects }?.let { return it.id to id }
         }
         val id = libraryId(category)
         if (id.isEmpty()) return null
-        return catalog.firstOrNull { it.id == id || libraryId(it.label) == id }?.let { it.id to "" }
+        return catalog.firstOrNull { it.id == id || libraryId(it.label) == id }?.let {
+            it.id to if (it.id == "other") "other" else ""
+        }
     }
 }

@@ -33,6 +33,8 @@ class DeckPromptTest {
     @Test
     fun keepsAKnownCategoryWhenNoSubjectFits() {
         assertEquals("humanities" to "", DeckPrompt.placeInLibrary("Humanities", "geography"))
+        assertEquals("languages" to "", DeckPrompt.placeInLibrary("languages", "other"))
+        assertEquals("languages" to "japanese", DeckPrompt.placeInLibrary("japanese", "other"))
         assertNull(DeckPrompt.placeInLibrary("music", "jazz"))
         assertEquals("other" to "other", DeckPrompt.placeInLibrary("Other", "geography"))
     }
@@ -51,6 +53,8 @@ class DeckPromptTest {
     fun promptListsTheLibraryAndKeepsColumnsApart() {
         val prompt = DeckPrompt.generate("music theory", 5)
         assertTrue(prompt.contains("- other: music-theory, cooking, business, trivia, other"))
+        assertTrue(prompt.contains("Pick the most specific \"category\" and \"subject\""))
+        assertTrue(prompt.contains("Use \"other\" / \"other\" only when nothing in the library fits."))
         assertTrue(prompt.contains("no brackets"))
         assertFalse(prompt.contains("\"subject\": \"general\""))
     }

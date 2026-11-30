@@ -106,6 +106,9 @@ describe('prompt builders', () => {
   it('asks for a subject from the library list instead of a free-form one', () => {
     const p = buildGenerateDeckPrompt({ topicOrNotes: 'music theory', cardCount: 5, fieldConfigs: termDefinition });
     expect(p).toContain('- other: music-theory, cooking, business, trivia, other');
+    expect(p).toContain('Pick the most specific "category" and "subject"');
+    expect(p).toContain('"languages"');
+    expect(p).toContain('Use "other" / "other" only when nothing in the library fits.');
     expect(p).not.toContain('"subject": "general"');
   });
 
@@ -152,6 +155,8 @@ describe('normalizeGeneratedDeck', () => {
 
     it('keeps a known category when no subject fits', () => {
       expect(place('Humanities', 'geography')).toEqual(['humanities', '']);
+      expect(place('languages', 'other')).toEqual(['languages', '']);
+      expect(place('japanese', 'other')).toEqual(['languages', 'japanese']);
     });
 
     it('files what fits nowhere under Other > Other', () => {

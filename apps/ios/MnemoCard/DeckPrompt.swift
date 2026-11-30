@@ -27,9 +27,10 @@ enum DeckPrompt {
       - The term holds only the term itself, with no definition or explanation.
       - Memory hooks, imagery and analogies go only in the mnemonic; the definition states facts plainly.
       \(hooks)
-      Pick "category" and "subject" from this library (category: its subjects), using the ids exactly as written:
+      Pick the most specific "category" and "subject" from this library (category: its subjects), using the ids exactly as written:
       \(library)
-      If no subject fits, set "subject" to "" and "category" to the closest category. If nothing fits at all, set both to "other".
+      Decks teaching a language's words, phrases, or grammar go under "languages" with that language as "subject" (e.g. Japanese travel vocabulary -> "languages" / "japanese").
+      If a category fits but no subject does, set "subject" to "". Use "other" / "other" only when nothing in the library fits.
       Return ONLY valid JSON matching this exact structure (no markdown fences):
       {
         "title": "Short engaging deck title",
@@ -114,7 +115,7 @@ enum DeckPrompt {
     let catalog = OnboardingCatalog.subjectCategories
     for value in [subject, category] {
       let id = libraryID(value)
-      if !id.isEmpty, let match = catalog.first(where: { $0.subjects.contains(id) }) {
+      if !id.isEmpty, id != "other", let match = catalog.first(where: { $0.subjects.contains(id) }) {
         return (match.id, id)
       }
     }
@@ -122,6 +123,6 @@ enum DeckPrompt {
     guard !id.isEmpty,
       let match = catalog.first(where: { $0.id == id || libraryID($0.label) == id })
     else { return nil }
-    return (match.id, "")
+    return (match.id, match.id == "other" ? "other" : "")
   }
 }
