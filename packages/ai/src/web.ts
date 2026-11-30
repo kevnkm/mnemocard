@@ -28,12 +28,18 @@ import {
   FILL_CELLS_JSON_SCHEMA,
   normalizeFillCells,
 } from './fill-prompt';
+import {
+  buildSuggestColumnsPrompt,
+  normalizeColumnSuggestion,
+  SUGGEST_COLUMNS_JSON_SCHEMA,
+} from './column-suggestions';
 import { latestThoughtHeading, scanDeckStream } from './deck-stream';
 import { fieldOutputLangs, planInference, toLangCode, type InferencePlan } from './output-languages';
 import {
   DEFAULT_CLOUD_MODEL,
   HybridInferenceMode,
   HybridInferenceSource,
+  type ColumnSuggestion,
   type EvaluateRecallInput,
   type EvaluateRecallOutput,
   type FillFieldsInput,
@@ -46,6 +52,7 @@ import {
   type HybridAIClient,
   type HybridResult,
   type HybridTelemetry,
+  type SuggestColumnsInput,
   type ThinkingLevelOption,
 } from './types';
 
@@ -132,6 +139,30 @@ const FILL_CELLS_FIREBASE_SCHEMA = Schema.object({
           field: Schema.integer(),
           value: Schema.string(),
         },
+      }),
+    }),
+  },
+});
+
+const SUGGEST_COLUMNS_FIREBASE_SCHEMA = Schema.object({
+  properties: {
+    suggest: Schema.boolean(),
+    reason: Schema.string(),
+    changes: Schema.array({
+      items: Schema.object({
+        properties: {
+          field: Schema.integer(),
+          lang: Schema.string(),
+        },
+      }),
+    }),
+    add: Schema.array({
+      items: Schema.object({
+        properties: {
+          label: Schema.string(),
+          lang: Schema.string(),
+        },
+        optionalProperties: ['lang'],
       }),
     }),
   },
@@ -394,6 +425,24 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
       );
       return {
         data: normalizeRecallOutput(parsed),
+        telemetry,
+      };
+    },
+
+    async suggestColumns(
+      input: SuggestColumnsInput,
+      options?: GenerateStreamHandlers
+    ): Promise<HybridResult<ColumnSuggestion | null>> {
+      const { parsed, telemetry } = await runStructuredPrompt<unknown>(
+        buildSuggestColumnsPrompt(input),
+        [toLangCode(input.language)],
+        SUGGEST_COLUMNS_JSON_SCHEMA,
+        SUGGEST_COLUMNS_FIREBASE_SCHEMA,
+        // Quick pre-generation check: minimal thinking to keep latency low.
+        { thinkingLevel: 'minimal', ...options }
+      );
+      return {
+        data: normalizeColumnSuggestion(parsed, input),
         telemetry,
       };
     },

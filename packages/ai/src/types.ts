@@ -156,6 +156,36 @@ export interface FillFieldsOutput {
   cells: FilledCell[];
 }
 
+export interface SuggestColumnsInput {
+  topicOrNotes: string;
+  fields: readonly FieldConfig[];
+  /** UI language for the short explanation, e.g. "English", "Japanese". */
+  language?: string;
+}
+
+export interface ColumnLangChange {
+  /** 0-based index in `fields`. */
+  field: number;
+  /** Suggested BCP 47 language code from `FIELD_LANGUAGES`. */
+  lang: string;
+}
+
+export interface SuggestedColumn {
+  /** Canonical field label id, e.g. "kanji", "reading", "romaji". */
+  label: string;
+  /** BCP 47 language code, or undefined for language-neutral labels. */
+  lang?: string;
+}
+
+export interface ColumnSuggestion {
+  /** Short user-facing explanation of why these changes fit the topic. */
+  reason: string;
+  /** Language changes to existing columns. */
+  changes: ColumnLangChange[];
+  /** Additional columns to add, within the 5-column limit. */
+  add: SuggestedColumn[];
+}
+
 export interface HybridAIClient {
   getMode(): HybridInferenceMode;
   setMode(mode: HybridInferenceMode): void;
@@ -171,4 +201,8 @@ export interface HybridAIClient {
     input: EvaluateRecallInput,
     options?: GenerateStreamHandlers
   ): Promise<HybridResult<EvaluateRecallOutput>>;
+  suggestColumns?(
+    input: SuggestColumnsInput,
+    options?: GenerateStreamHandlers
+  ): Promise<HybridResult<ColumnSuggestion | null>>;
 }

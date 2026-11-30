@@ -51,7 +51,7 @@ export function describeFillColumn(
     case 'kanji':
       if (index === mainTerm) {
         return id === 'kanji'
-          ? 'The Japanese word this card teaches, written in kanji.'
+          ? 'The Japanese word this card teaches, written in kanji; "" if it has no kanji form.'
           : `The word or phrase this card teaches, in ${lang}.`;
       }
       if (id === 'kanji') return `${source} as a Japanese word written in kanji; "" if it has no kanji form.`;

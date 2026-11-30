@@ -44,6 +44,7 @@ describe('describeFillColumn', () => {
   });
   it('lets kanji be empty for words without a kanji form', () => {
     expect(describe1([text('term'), text('kanji', 'ja')], 1)).toContain('"" if it has no kanji form');
+    expect(describe1([text('kanji', 'ja'), text('definition', 'en')], 0)).toContain('"" if it has no kanji form');
   });
   it('answers the question column', () => {
     expect(describe1([text('question'), text('answer', 'ko')], 1)).toBe(

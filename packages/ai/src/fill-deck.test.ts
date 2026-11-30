@@ -182,6 +182,34 @@ describe('fillDeck', () => {
     expect(result).toMatchObject({ filled: 16, failed: 0 });
   });
 
+  it('counts kana-only words in a kanji-only main term as not applicable instead of failed', async () => {
+    const kanjiOnly = [text('kanji', 'ja'), text('definition', 'en')];
+    const client = fakeClient(() => '');
+    const result = await fillDeck(client, {
+      fields: kanjiOnly,
+      cards: [
+        card('1', '', 'Hello'),
+        card('2', '', 'Thank you'),
+        card('3', '', 'Excuse me/Sorry'),
+        card('4', '', 'Yes'),
+        card('5', '', 'No'),
+      ],
+    });
+    expect(client.fillFields).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ filled: 0, notApplicable: 5, failed: 0, cards: 0 });
+  });
+
+  it('retries kana returned for a kanji main term and accepts "" on retry as not applicable', async () => {
+    const kanjiOnly = [text('kanji', 'ja'), text('definition', 'en')];
+    const client = fakeClient((_id, _field, _r, attempt) => (attempt === 1 ? 'こんにちは' : ''));
+    const result = await fillDeck(client, {
+      fields: kanjiOnly,
+      cards: [card('1', '', 'Hello')],
+    });
+    expect(client.fillFields).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ filled: 0, notApplicable: 1, failed: 0, cards: 0 });
+  });
+
   it('stops after the user cancels', async () => {
     const controller = new AbortController();
     const client = fakeClient(good, HybridInferenceSource.ON_DEVICE);

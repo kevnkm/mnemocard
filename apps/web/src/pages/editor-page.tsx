@@ -22,6 +22,7 @@ import {
   disambiguateFieldNames,
   effectiveFieldLang,
   fieldLangOptions,
+  fieldLanguage,
   fieldTypeForLabel,
   findMainTermIndex,
   isFieldLangConfigurable,
@@ -39,13 +40,18 @@ import {
   type StudyDeck,
 } from '@mnemocard/core';
 import {
+  applyColumnSuggestion,
   findBlankColumns,
   InvalidModelReplyError,
+  type ColumnLangChange,
+  type ColumnSuggestion,
   type GenerateDeckStage,
   type GeneratedCardDraft,
+  type SuggestedColumn,
 } from '@mnemocard/ai';
 
 import { AgentThinkingText } from '@/components/agent-thinking-text';
+import { ColumnSuggestionCard } from '@/components/column-suggestion-card';
 import { DeckAppearance } from '@/components/deck-appearance';
 import { FillPanel, FillResultBar, FillWarnings } from '@/components/deck-fill';
 import { Footer } from '@/components/footer';
@@ -107,7 +113,7 @@ function createEmptyCard(len: number): DraftCard {
 
 function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { preferences } = useWebStore();
 
   const [title, setTitle] = useState(existingDeck?.title ?? '');
@@ -143,6 +149,8 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const [aiTopic, setAiTopic] = useState('');
   const [cardCount, setCardCount] = useState(5);
   const [aiBusy, setAiBusy] = useState(false);
+  const [checkingColumns, setCheckingColumns] = useState(false);
+  const [columnSuggestion, setColumnSuggestion] = useState<ColumnSuggestion | null>(null);
   const [thoughtSummary, setThoughtSummary] = useState('');
   const [genStage, setGenStage] = useState<GenerateDeckStage | null>(null);
   const [thoughtsExpanded, setThoughtsExpanded] = useState(true);
@@ -150,7 +158,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const [aiError, setAiError] = useState<string | null>(null);
 
   const fill = useDeckFill(setCards, fieldIds);
-  const anyAIBusy = aiBusy || fill.busy;
+  const anyAIBusy = aiBusy || fill.busy || checkingColumns;
   const deckHasText = cards.some((c) => c.content.some((v) => v.trim()));
 
   // Display names; repeated labels carry their language ("Definition (KO)").
@@ -162,8 +170,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const columnIssues = useColumnIssues(fieldConfigs, fillColumns, fieldNames);
   const blockedMessages = new Map(columnIssues.blocked.map((issue) => [issue.index, issue.message]));
 
-  const setFieldLang = (index: number, lang: string) =>
+  const setFieldLang = (index: number, lang: string) => {
+    setColumnSuggestion(null);
     setFieldConfigs((prev) => prev.map((f, i) => (i === index ? { ...f, lang } : f)));
+  };
 
   const handleFill = async (rewrite: number[]) => {
     setAiError(null);
@@ -186,10 +196,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     }
   };
 
-  const handleGenerate = async () => {
+  const runGenerate = async (activeFields: FieldConfig[], activeFieldIds: string[]) => {
     const topic = aiTopic.trim() || title.trim();
-    const mainTerm = findMainTermIndex(fieldConfigs);
-    const termColumn = mainTerm !== -1 ? mainTerm : fieldConfigs.findIndex((f) => f.type === 'text');
+    const mainTerm = findMainTermIndex(activeFields);
+    const termColumn = mainTerm !== -1 ? mainTerm : activeFields.findIndex((f) => f.type === 'text');
     const existingTerms = cards.map((c) => c.content[termColumn] ?? '').filter((v) => v.trim());
     if (!topic) {
       setAiError(t('editor.err_topic'));
@@ -199,6 +209,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     setAiBusy(true);
     setAiError(null);
     setAiNotice(null);
+    setColumnSuggestion(null);
     fill.dismiss();
     setThoughtSummary('');
     setGenStage(null);
@@ -207,13 +218,13 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     // Fill the deck's own fields in order; an empty memory-aid field falls back to the card's mnemonic.
     const runId = Date.now();
     // Generated cells follow the columns as they were when Generate was clicked.
-    const generatedFieldIds = fieldIds;
+    const generatedFieldIds = activeFieldIds;
     let streamedCount = 0;
     const toDraftRow = (c: GeneratedCardDraft, n: number): DraftCard => {
       const mnemonic = formatMnemonicPayload(c.mnemonic);
       return {
         id: `draft-ai-${runId}-${n}`,
-        content: fieldConfigs.map(
+        content: activeFields.map(
           (cfg, i) => c.content[i] || (MNEMONIC_LABELS.has(toFieldLabelId(cfg.label) ?? '') ? mnemonic : '')
         ),
       };
@@ -238,7 +249,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
           cardCount,
           category,
           interests: preferences.interests,
-          fieldConfigs,
+          fieldConfigs: activeFields,
           existingTerms,
         },
         {
@@ -274,8 +285,12 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       setGenOpen(false);
       // Say which columns were left blank, e.g. a formula column on vocabulary cards.
       const total = draft.cards.length;
-      const blanks = findBlankColumns(fieldConfigs, draft.cards).map(({ field, cards: count }) =>
-        count === total ? fieldNames[field] : `${fieldNames[field]} (${count}/${total})`
+      const activeNames = disambiguateFieldNames(
+        activeFields.map((cfg) => fieldLabel(t, cfg.label)),
+        activeFields
+      );
+      const blanks = findBlankColumns(activeFields, draft.cards).map(({ field, cards: count }) =>
+        count === total ? activeNames[field] : `${activeNames[field]} (${count}/${total})`
       );
       setAiNotice({
         message: t('editor.generated', { count: total }),
@@ -289,6 +304,57 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       setAiBusy(false);
       setGenStage(null);
     }
+  };
+
+  const handleGenerate = async () => {
+    const topic = aiTopic.trim() || title.trim();
+    if (!topic) {
+      setAiError(t('editor.err_topic'));
+      return;
+    }
+
+    setAiError(null);
+    setAiNotice(null);
+    setColumnSuggestion(null);
+    fill.dismiss();
+
+    const client = getHybridAIClient();
+    if (!deckHasText && client.suggestColumns) {
+      setCheckingColumns(true);
+      try {
+        const res = await client.suggestColumns({
+          topicOrNotes: topic,
+          fields: fieldConfigs,
+          language: fieldLanguage(locale).english,
+        });
+        if (res.data) {
+          setColumnSuggestion(res.data);
+          return;
+        }
+      } catch {
+        // Fail open: a check error should never block generating cards.
+      } finally {
+        setCheckingColumns(false);
+      }
+    }
+
+    await runGenerate(fieldConfigs, fieldIds);
+  };
+
+  const handleApplySuggestion = (changes: ColumnLangChange[], add: SuggestedColumn[]) => {
+    const nextFields = applyColumnSuggestion(fieldConfigs, changes, add);
+    const addedCount = nextFields.length - fieldConfigs.length;
+    const nextFieldIds = [...fieldIds, ...Array.from({ length: addedCount }, newFieldId)];
+    setFieldConfigs(nextFields);
+    setFieldIds(nextFieldIds);
+    fieldIdsRef.current = nextFieldIds;
+    if (addedCount > 0) {
+      setCards((prev) =>
+        prev.map((c) => ({ ...c, content: [...c.content, ...Array.from({ length: addedCount }, () => '')] }))
+      );
+    }
+    setColumnSuggestion(null);
+    void runGenerate(nextFields, nextFieldIds);
   };
 
   const stageText = (stage: GenerateDeckStage | null): string => {
@@ -309,8 +375,31 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   };
   const genStatus = stageText(genStage);
   const mainTermColumn = findMainTermIndex(fieldConfigs);
+  const kanjiFillHint =
+    fill.result &&
+    mainTermColumn !== -1 &&
+    toFieldLabelId(fieldConfigs[mainTermColumn]!.label) === 'kanji' &&
+    (fill.result.notApplicable > 0 || fill.result.failed > 0) &&
+    cards.some((c) => !(c.content[mainTermColumn] ?? '').trim())
+      ? {
+          message:
+            fill.result.filled === 0
+              ? t('editor.fill_kanji_hint_all')
+              : t('editor.fill_kanji_hint_some'),
+          action: {
+            label: t('editor.use_japanese_term'),
+            onClick: () => {
+              setFieldConfigs((prev) =>
+                prev.map((f, i) => (i === mainTermColumn ? { ...f, label: 'term', type: 'text', lang: 'ja' } : f))
+              );
+              fill.dismiss();
+            },
+          },
+        }
+      : undefined;
 
   const addField = () => {
+    setColumnSuggestion(null);
     const label = 'other';
     setFieldConfigs((prev) => [...prev, { label, type: fieldTypeForLabel(label) ?? 'text', lang: langForNewField(prev), role: 'none' }]);
     setFieldIds((prev) => [...prev, newFieldId()]);
@@ -319,6 +408,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 
   const removeField = (index: number) => {
     if (fieldConfigs.length <= 2) return;
+    setColumnSuggestion(null);
     setFieldConfigs((prev) => prev.filter((_, i) => i !== index));
     setFieldIds((prev) => prev.filter((_, i) => i !== index));
     setCards((prev) =>
@@ -331,6 +421,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     const from = fieldIds.indexOf(String(active.id));
     const to = fieldIds.indexOf(String(over.id));
     if (from < 0 || to < 0) return;
+    setColumnSuggestion(null);
     setFieldIds((prev) => arrayMove(prev, from, to));
     setFieldConfigs((prev) => arrayMove(prev, from, to));
     setCards((prev) => prev.map((c) => ({ ...c, content: arrayMove(c.content, from, to) })));
@@ -472,7 +563,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
               <input
                 type="text"
                 value={aiTopic}
-                onChange={(e) => setAiTopic(e.target.value)}
+                onChange={(e) => {
+                  setAiTopic(e.target.value);
+                  if (columnSuggestion) setColumnSuggestion(null);
+                }}
                 placeholder={t('editor.generate_placeholder')}
                 className="sm:flex-1 h-9 px-3 rounded-md bg-card border border-border focus:border-foreground/30 outline-none text-sm"
               />
@@ -512,6 +606,26 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
               </button>
             </div>
 
+            {checkingColumns && (
+              <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+                <AgentThinkingText text={t('editor.checking_columns')} />
+              </div>
+            )}
+
+            {columnSuggestion && !anyAIBusy && (
+              <ColumnSuggestionCard
+                suggestion={columnSuggestion}
+                fields={fieldConfigs}
+                fieldNames={fieldNames}
+                onApply={handleApplySuggestion}
+                onKeep={() => {
+                  setColumnSuggestion(null);
+                  void runGenerate(fieldConfigs, fieldIds);
+                }}
+                onDismiss={() => setColumnSuggestion(null)}
+              />
+            )}
+
             {aiBusy && (
               <div className="rounded-md border border-border/70 bg-muted/30 text-xs overflow-hidden">
                 <button
@@ -541,7 +655,13 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
         )}
 
         {fill.result && (
-          <FillResultBar result={fill.result} canUndo={fill.canUndo} onUndo={fill.undo} onDismiss={fill.dismiss} />
+          <FillResultBar
+            result={fill.result}
+            canUndo={fill.canUndo}
+            onUndo={fill.undo}
+            onDismiss={fill.dismiss}
+            hint={kanjiFillHint}
+          />
         )}
         {aiError && (
           <div className="text-xs font-semibold text-red-600 dark:text-red-400">{aiError}</div>
@@ -574,11 +694,12 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                           <div className="flex-1 min-w-0">
                             <FieldLabelDropdown
                               value={cfg.label}
-                              onChange={(id) =>
+                              onChange={(id) => {
+                                setColumnSuggestion(null);
                                 setFieldConfigs((prev) =>
                                   prev.map((f, i) => (i === idx ? relabelField(prev, idx, id) : f))
-                                )
-                              }
+                                );
+                              }}
                             />
                           </div>
                           {blockedMessages.has(idx) && (

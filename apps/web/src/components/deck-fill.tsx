@@ -215,44 +215,97 @@ export function FillPanel({
   );
 }
 
-/** How the last fill went, with Undo. */
+/** How the last fill went, with Undo and an optional follow-up fix. */
 export function FillResultBar({
   result,
   canUndo,
   onUndo,
   onDismiss,
+  hint,
 }: {
   result: FillDeckResult;
   canUndo: boolean;
   onUndo: () => void;
   onDismiss: () => void;
+  hint?: { message: string; action?: { label: string; onClick: () => void } };
 }) {
   const { t } = useI18n();
   const parts = [t('editor.fill_done', { count: result.filled })];
   if (result.notApplicable > 0) parts.push(t('editor.fill_left_empty', { count: result.notApplicable }));
   if (result.failed > 0) parts.push(t('editor.fill_failed', { count: result.failed }));
   if (result.aborted) parts.unshift(t('editor.fill_stopped'));
+  const nothingFilled = result.filled === 0;
+
+  if (nothingFilled) {
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300"
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span className="font-semibold">{parts.join(' · ')}</span>
+          {hint && <span>{hint.message}</span>}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {hint?.action && (
+            <button
+              type="button"
+              onClick={hint.action.onClick}
+              className="px-2 py-0.5 rounded border border-current font-medium hover:bg-amber-500/10 cursor-pointer"
+            >
+              {hint.action.label}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t('editor.dismiss')}
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-      <span className="font-semibold text-emerald-600 dark:text-emerald-400">{parts.join(' · ')}</span>
-      {canUndo && (
+    <div role="status" className="space-y-1 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold text-emerald-600 dark:text-emerald-400">{parts.join(' · ')}</span>
+        {canUndo && (
+          <button
+            type="button"
+            onClick={onUndo}
+            className="font-medium underline underline-offset-2 hover:no-underline cursor-pointer"
+          >
+            {t('editor.undo')}
+          </button>
+        )}
         <button
           type="button"
-          onClick={onUndo}
-          className="font-medium underline underline-offset-2 hover:no-underline cursor-pointer"
+          onClick={onDismiss}
+          aria-label={t('editor.dismiss')}
+          className="text-muted-foreground hover:text-foreground cursor-pointer"
         >
-          {t('editor.undo')}
+          <X className="w-3.5 h-3.5" />
         </button>
+      </div>
+      {hint && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+          <span>{hint.message}</span>
+          {hint.action && (
+            <button
+              type="button"
+              onClick={hint.action.onClick}
+              className="font-medium text-foreground underline underline-offset-2 hover:no-underline cursor-pointer"
+            >
+              {hint.action.label}
+            </button>
+          )}
+        </div>
       )}
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label={t('editor.dismiss')}
-        className="text-muted-foreground hover:text-foreground cursor-pointer"
-      >
-        <X className="w-3.5 h-3.5" />
-      </button>
     </div>
   );
 }
