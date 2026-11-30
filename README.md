@@ -43,7 +43,7 @@ Flashcards are personal and often private, such as study notes, exam material an
 - **Science-Backed Spaced Repetition (`@mnemocard/core`)**: Zero-dependency **FSRS v4.5** scheduler, multi-face study decks, and interactive testing (including AI semantic grading for written recall).
 - **Remote Config**: The web app's cloud model and default inference mode can change without a redeploy.
 - **Local-first, backed up**: Decks sync from a unified `decks/{deckId}` Firestore collection with offline persistence, virtualized lists, and paginated server-side search. Review progress stays on the device.
-- **Personalized Mnemonics**: Turn abstract concepts into stories, acronyms, etymology breakdowns, formulas, or analogies tailored to your interests.
+- **Personalized Mnemonics**: Turn abstract concepts into stories, acronyms, etymology breakdowns, formulas, or analogies tailored to your interests. The interests you pick during onboarding (or later in Settings) are a requirement, not a suggestion: every AI memory hook, whether from deck generation, filling empty cells, or a single card's mnemonic, is set in a scene from one of them, rotating across cards. A sound-alike can still be part of the hook, but inside that scene (pick Basketball and *sycophant* becomes a "psycho fan" in the stands sucking up to the star player). The rule lives in `interestHookRule` in [`packages/ai/src/fill-prompt.ts`](packages/ai/src/fill-prompt.ts), and the iOS and Android prompts use the same wording.
 
 ## Workspace Layout
 
@@ -81,7 +81,7 @@ The app runs without any setup, but then it can only use the on-device model. Fo
 
    Without these, the apps keep decks on the device only.
 5. **Set up App Check:**
-   - Create a **reCAPTCHA Enterprise** key for your domains (include `localhost` for development), and register it for the web app under **App Check**.
+   - Create a **score-based reCAPTCHA Enterprise** key (leave **Will you use challenges?** off — checkbox keys are not supported by App Check) for your domains (include `localhost` for development), and register it for the web app under **App Check**.
    - Put the key in `VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY`.
    - For local development, keep `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN=true`. Run the app, copy the debug token printed in the browser console, and register it under **App Check → Manage debug tokens**. Debug tokens are only used in development builds.
    - Turn on **enforcement** for Firebase AI Logic and Cloud Firestore.
@@ -102,8 +102,7 @@ firebase deploy --only hosting,firestore --project <your-project-id>
 
 On every push to `main`, [CI](.github/workflows/ci.yml) runs the checks and then deploys Hosting and the Firestore rules. To turn it on, add these in the GitHub repository settings under **Secrets and variables → Actions**:
 
-- **Secret** `FIREBASE_SERVICE_ACCOUNT`: a JSON key for a Google Cloud service account with the **Firebase Admin** role.
-- **Variables**: `FIREBASE_PROJECT_ID`, plus the `VITE_FIREBASE_*` values from `.env.example`, except the debug token. These ship in the public web bundle anyway, so they don't need to be secrets.
+- **Secrets**: `FIREBASE_SERVICE_ACCOUNT` (a JSON key for a Google Cloud service account with the **Firebase Admin** role), `FIREBASE_PROJECT_ID`, and the `VITE_FIREBASE_*` values from `.env.example`, except the debug token.
 
 Without `FIREBASE_PROJECT_ID`, for example in forks, the deploy job is skipped.
 
