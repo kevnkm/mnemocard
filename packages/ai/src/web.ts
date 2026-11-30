@@ -29,6 +29,7 @@ import {
 } from './fill-prompt';
 import { fieldOutputLangs, planInference, toLangCode, type InferencePlan } from './output-languages';
 import {
+  DEFAULT_CLOUD_MODEL,
   HybridInferenceMode,
   HybridInferenceSource,
   type EvaluateRecallInput,
@@ -168,7 +169,7 @@ export function createWebHybridAIClient(config: WebHybridAIConfig): HybridAIClie
     config.initialMode ?? HybridInferenceMode.ONLY_ON_DEVICE;
   const resolveCloudModel = (): string =>
     (typeof config.cloudModel === 'function' ? config.cloudModel() : config.cloudModel) ??
-    'gemini-3-flash-preview';
+    DEFAULT_CLOUD_MODEL;
   const defaultThinkingLevel: ThinkingLevelOption = config.thinkingLevel ?? 'medium';
   let appCheckInstance: AppCheck | null = null;
 

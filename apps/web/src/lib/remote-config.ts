@@ -6,7 +6,7 @@ import {
   getString,
   isSupported,
 } from 'firebase/remote-config';
-import { HybridInferenceMode } from '@mnemocard/ai';
+import { DEFAULT_CLOUD_MODEL, HybridInferenceMode } from '@mnemocard/ai';
 
 export interface RemoteAISettings {
   cloudModel: string;
@@ -14,7 +14,7 @@ export interface RemoteAISettings {
 }
 
 export const DEFAULT_AI_SETTINGS: RemoteAISettings = {
-  cloudModel: 'gemini-3-flash-preview',
+  cloudModel: DEFAULT_CLOUD_MODEL,
   defaultAIMode: HybridInferenceMode.PREFER_ON_DEVICE,
 };
 

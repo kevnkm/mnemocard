@@ -153,7 +153,7 @@ The web app reads these parameters from Firebase Remote Config. If they're missi
 
 | Parameter | Default | Values |
 | --- | --- | --- |
-| `web_cloud_model` | `gemini-3-flash-preview` | A Gemini model ID supported by Firebase AI Logic |
+| `web_cloud_model` | `gemini-3.8-flash` | A Gemini model ID supported by Firebase AI Logic |
 | `web_default_ai_mode` | `prefer_on_device` | `prefer_on_device` or `only_on_device` |
 
 The app fetches these when it loads. Cloud-first modes can't be set remotely.

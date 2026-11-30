@@ -1,5 +1,12 @@
 import type { ColumnFillPlan, FieldConfig, MnemonicPayload } from '@mnemocard/core';
 
+/**
+ * The cloud Gemini model used when Remote Config doesn't set one. Use a stable model
+ * from https://firebase.google.com/docs/ai-logic/models, not a preview, so it isn't
+ * shut down without notice. The iOS and Android apps keep their own copy in `HybridAI`.
+ */
+export const DEFAULT_CLOUD_MODEL = 'gemini-3.8-flash';
+
 export const HybridInferenceMode = {
   ONLY_ON_DEVICE: 'only_on_device',
   PREFER_ON_DEVICE: 'prefer_on_device',

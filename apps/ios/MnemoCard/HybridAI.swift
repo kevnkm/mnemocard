@@ -46,7 +46,8 @@ struct NoModelAvailableError: LocalizedError {
 /// in the cloud through Firebase AI Logic.
 final class HybridAI {
   static let shared = HybridAI()
-  static let defaultCloudModel = "gemini-3-flash-preview"
+  /// A stable model, not a preview, so it isn't shut down without notice. Matches the web default.
+  static let defaultCloudModel = "gemini-3.8-flash"
 
   /// Overridden by Remote Config (`ios_cloud_model`).
   var cloudModelName = HybridAI.defaultCloudModel

@@ -38,7 +38,8 @@ class FirebaseNotConfiguredException :
  * such as ones not enrolled in the AICore Developer Preview, use the stable Gemini Nano.
  */
 object HybridAI {
-    const val DEFAULT_CLOUD_MODEL = "gemini-3-flash-preview"
+    /** A stable model, not a preview, so it isn't shut down without notice. Matches the web default. */
+    const val DEFAULT_CLOUD_MODEL = "gemini-3.8-flash"
 
     /** Overridden by Remote Config (`android_cloud_model`). */
     @Volatile var cloudModelName = DEFAULT_CLOUD_MODEL
