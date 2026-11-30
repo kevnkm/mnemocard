@@ -2,7 +2,8 @@ import SwiftUI
 
 struct DeckListView: View {
   @Environment(DeckStore.self) private var store
-  @State private var showingGenerator = false
+  /// Switches to the Create tab.
+  let onCreate: () -> Void
 
   var body: some View {
     NavigationStack {
@@ -11,9 +12,9 @@ struct DeckListView: View {
           ContentUnavailableView {
             Label("No decks yet", systemImage: "rectangle.stack")
           } description: {
-            Text("Generate a deck from any topic or your study notes.")
+            Text("Write a deck yourself, or generate one from a topic or your notes.")
           } actions: {
-            Button("Generate a deck") { showingGenerator = true }
+            Button("Create a Deck", action: onCreate)
               .buttonStyle(.borderedProminent)
           }
         } else {
@@ -33,26 +34,11 @@ struct DeckListView: View {
         }
       }
       .navigationTitle("MnemoCard")
-      .navigationDestination(for: Deck.self) { DeckView(deck: $0) }
-      .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          NavigationLink {
-            ProfileView()
-          } label: {
-            Label("Profile", systemImage: "person.crop.circle")
-          }
-        }
-        ToolbarItem(placement: .primaryAction) {
-          Button("Generate", systemImage: "sparkles") { showingGenerator = true }
-        }
-      }
-      .sheet(isPresented: $showingGenerator) {
-        GenerateDeckView()
-      }
+      .navigationDestination(for: Deck.self) { DeckDetailView(deck: $0) }
     }
   }
 }
 
 #Preview {
-  DeckListView().environment(DeckStore())
+  DeckListView(onCreate: {}).environment(DeckStore())
 }

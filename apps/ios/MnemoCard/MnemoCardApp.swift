@@ -14,7 +14,7 @@ struct MnemoCardApp: App {
 
   var body: some Scene {
     WindowGroup {
-      DeckListView()
+      RootView()
         .environment(store)
         .task { await RemoteSettings.load() }
     }

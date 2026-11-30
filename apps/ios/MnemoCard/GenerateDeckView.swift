@@ -1,10 +1,12 @@
 import SwiftUI
 
+/// Generates cards from a topic or notes, then hands them to the deck editor.
 struct GenerateDeckView: View {
-  @Environment(DeckStore.self) private var store
   @Environment(\.dismiss) private var dismiss
+  /// Receives the generated deck; its cards join the draft.
+  let onAdd: (Deck) -> Void
 
-  @State private var topic = ""
+  @State private var topic: String
   @State private var cardCount = 5
   @State private var isGenerating = false
   @State private var result: (deck: Deck, response: HybridResponse)?
@@ -12,6 +14,12 @@ struct GenerateDeckView: View {
 
   private let ai = HybridAI.shared
   private let cardCounts = [3, 5, 8, 12]
+
+  /// `initialTopic` starts the topic field, usually with the draft's title.
+  init(initialTopic: String = "", onAdd: @escaping (Deck) -> Void) {
+    _topic = State(initialValue: initialTopic)
+    self.onAdd = onAdd
+  }
 
   var body: some View {
     NavigationStack {
@@ -66,15 +74,15 @@ struct GenerateDeckView: View {
           }
         }
       }
-      .navigationTitle("New deck")
+      .navigationTitle("Generate with AI")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Save") {
-            if let deck = result?.deck { store.add(deck) }
+          Button("Add") {
+            if let deck = result?.deck { onAdd(deck) }
             dismiss()
           }
           .disabled(result == nil)
@@ -108,5 +116,5 @@ struct GenerateDeckView: View {
 }
 
 #Preview {
-  GenerateDeckView().environment(DeckStore())
+  GenerateDeckView { _ in }
 }
