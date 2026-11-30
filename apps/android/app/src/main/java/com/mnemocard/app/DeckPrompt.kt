@@ -28,7 +28,7 @@ object DeckPrompt {
             hooks,
             "Pick \"category\" and \"subject\" from this library (category: its subjects), using the ids exactly as written:",
         ) + library + listOf(
-            "If no subject fits, set \"subject\" to \"\" and \"category\" to the closest category, or \"other\".",
+            "If no subject fits, set \"subject\" to \"\" and \"category\" to the closest category. If nothing fits at all, set both to \"other\".",
             "Return ONLY valid JSON matching this exact structure (no markdown fences):",
             "{",
             "  \"title\": \"Short engaging deck title\",",
@@ -74,7 +74,7 @@ object DeckPrompt {
             summary = json.optString("description").trim(),
             cards = cards,
             category = placement?.first ?: "other",
-            subject = placement?.second ?: "",
+            subject = placement?.second ?: "other",
         )
     }
 

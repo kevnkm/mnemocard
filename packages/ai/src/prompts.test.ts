@@ -105,7 +105,7 @@ describe('prompt builders', () => {
 
   it('asks for a subject from the library list instead of a free-form one', () => {
     const p = buildGenerateDeckPrompt({ topicOrNotes: 'music theory', cardCount: 5, fieldConfigs: termDefinition });
-    expect(p).toContain('- other: music-theory, cooking, business, trivia');
+    expect(p).toContain('- other: music-theory, cooking, business, trivia, other');
     expect(p).not.toContain('"subject": "general"');
   });
 
@@ -154,9 +154,13 @@ describe('normalizeGeneratedDeck', () => {
       expect(place('Humanities', 'geography')).toEqual(['humanities', '']);
     });
 
+    it('files what fits nowhere under Other > Other', () => {
+      expect(place('music', 'jazz')).toEqual(['other', 'other']);
+      expect(place('music', 'jazz', { category: 'bogus', subject: 'nope' })).toEqual(['other', 'other']);
+      expect(place('Other', 'geography')).toEqual(['other', 'other']);
+    });
+
     it('never returns a category or subject outside the library', () => {
-      expect(place('music', 'jazz')).toEqual(['other', '']);
-      expect(place('music', 'jazz', { category: 'bogus', subject: 'nope' })).toEqual(['other', '']);
       expect(place(undefined, undefined, { category: 'languages' })).toEqual(['languages', '']);
     });
   });

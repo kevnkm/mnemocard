@@ -73,7 +73,7 @@ function libraryLines(): string[] {
   return [
     'Pick "category" and "subject" from this library (category: its subjects), using the ids exactly as written:',
     ...LIBRARY_CATEGORIES.map((c) => `- ${c.id}: ${c.subjects.join(', ')}`),
-    'If no subject fits, set "subject" to "" and "category" to the closest category, or "other".',
+    'If no subject fits, set "subject" to "" and "category" to the closest category. If nothing fits at all, set both to "other".',
   ];
 }
 
@@ -249,14 +249,16 @@ function findSubject(value: unknown): LibraryPlacement | undefined {
 /**
  * Matches a category and subject a model wrote to the library's own ids. A known
  * subject decides the category, even one written in the category field; otherwise
- * a known category is kept with no subject.
+ * a known category is kept with no subject, except Other, which becomes Other > Other.
  */
 function placeInLibrary(category: unknown, subject: unknown): LibraryPlacement | undefined {
   const bySubject = findSubject(subject) ?? findSubject(category);
   if (bySubject) return bySubject;
   const id = toLibraryId(category);
   const match = id ? LIBRARY_CATEGORIES.find((c) => c.id === id || toLibraryId(c.label) === id) : undefined;
-  return match ? { category: match.id, subject: '' } : undefined;
+  if (!match) return undefined;
+  // "Other" with no subject of its own is filed under Other > Other.
+  return { category: match.id, subject: match.id === 'other' ? 'other' : '' };
 }
 
 export function normalizeGeneratedDeck(
@@ -268,7 +270,7 @@ export function normalizeGeneratedDeck(
   const fields = fallback.fieldConfigs?.length ? fallback.fieldConfigs : null;
   const columns = fields ? planColumns(fields) : null;
   const placement = placeInLibrary(reply.category, reply.subject) ??
-    placeInLibrary(fallback.category, fallback.subject) ?? { category: 'other', subject: '' };
+    placeInLibrary(fallback.category, fallback.subject) ?? { category: 'other', subject: 'other' };
   return {
     title: typeof reply.title === 'string' && reply.title.trim() ? reply.title.trim() : 'Generated Study Deck',
     description:

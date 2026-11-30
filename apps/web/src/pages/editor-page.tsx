@@ -260,8 +260,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       if (!title.trim() && draft.title) setTitle(draft.title);
       if (!description.trim() && draft.description) setDescription(draft.description);
       // File the deck where the AI placed it in the library, unless the user already
-      // picked a subject, or a category the AI disagrees with.
-      if (!subject && (category === 'other' || draft.category === category)) {
+      // picked a subject, or a category the AI disagrees with. Other > Other is the
+      // catch-all, so a later generation can still file the deck somewhere better.
+      const unfiled = !subject || (category === 'other' && subject === 'other');
+      if (unfiled && (category === 'other' || draft.category === category)) {
         setCategory(draft.category);
         setSubject(draft.subject);
       }

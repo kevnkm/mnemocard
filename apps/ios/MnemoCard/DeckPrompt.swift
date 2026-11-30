@@ -29,7 +29,7 @@ enum DeckPrompt {
       \(hooks)
       Pick "category" and "subject" from this library (category: its subjects), using the ids exactly as written:
       \(library)
-      If no subject fits, set "subject" to "" and "category" to the closest category, or "other".
+      If no subject fits, set "subject" to "" and "category" to the closest category. If nothing fits at all, set both to "other".
       Return ONLY valid JSON matching this exact structure (no markdown fences):
       {
         "title": "Short engaging deck title",
@@ -81,7 +81,7 @@ enum DeckPrompt {
       summary: output.description ?? "",
       cards: cards,
       category: placement?.category ?? "other",
-      subject: placement?.subject ?? "")
+      subject: placement?.subject ?? "other")
   }
 
   /// Says which sides the generated cards left blank, e.g. "Left blank: Mnemonic (2 of 5 cards).",

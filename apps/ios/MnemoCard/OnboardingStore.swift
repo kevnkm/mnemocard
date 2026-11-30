@@ -60,7 +60,7 @@ enum OnboardingCatalog {
     ),
     SubjectCategory(
       id: "other", label: "Other", symbol: "square.grid.2x2",
-      subjects: ["music-theory", "cooking", "business", "trivia"]
+      subjects: ["music-theory", "cooking", "business", "trivia", "other"]
     ),
   ]
 

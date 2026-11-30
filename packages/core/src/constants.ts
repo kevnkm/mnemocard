@@ -117,7 +117,7 @@ export const LIBRARY_CATEGORIES: Category[] = [
     label: 'Other',
     emoji: '✨',
     icon: 'layout-grid',
-    subjects: ['music-theory', 'cooking', 'business', 'trivia'],
+    subjects: ['music-theory', 'cooking', 'business', 'trivia', 'other'],
   },
 ];
 

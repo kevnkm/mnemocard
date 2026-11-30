@@ -83,7 +83,7 @@ object OnboardingCatalog {
             id = "other",
             label = "Other",
             emoji = "✨",
-            subjects = listOf("music-theory", "cooking", "business", "trivia"),
+            subjects = listOf("music-theory", "cooking", "business", "trivia", "other"),
         ),
     )
 

@@ -34,6 +34,7 @@ class DeckPromptTest {
     fun keepsAKnownCategoryWhenNoSubjectFits() {
         assertEquals("humanities" to "", DeckPrompt.placeInLibrary("Humanities", "geography"))
         assertNull(DeckPrompt.placeInLibrary("music", "jazz"))
+        assertEquals("other" to "other", DeckPrompt.placeInLibrary("Other", "geography"))
     }
 
     @Test
@@ -43,13 +44,13 @@ class DeckPromptTest {
         assertEquals("music-theory", parsed.subject)
         val unknown = deck("music", "jazz")
         assertEquals("other", unknown.category)
-        assertEquals("", unknown.subject)
+        assertEquals("other", unknown.subject)
     }
 
     @Test
     fun promptListsTheLibraryAndKeepsColumnsApart() {
         val prompt = DeckPrompt.generate("music theory", 5)
-        assertTrue(prompt.contains("- other: music-theory, cooking, business, trivia"))
+        assertTrue(prompt.contains("- other: music-theory, cooking, business, trivia, other"))
         assertTrue(prompt.contains("no brackets"))
         assertFalse(prompt.contains("\"subject\": \"general\""))
     }
