@@ -35,6 +35,7 @@ import {
   alignCells,
   DECK_THEME_COLORS,
   LIBRARY_CATEGORIES,
+  MAX_IMPORT_COLUMNS,
   type FieldConfig,
   type MnemonicPayload,
   type StudyDeck,
@@ -59,6 +60,7 @@ import { SortableItem } from '@/components/sortable-item';
 import { SubjectDropdown } from '@/components/subject-dropdown';
 import { FieldLabelDropdown } from '@/components/field-label-dropdown';
 import { FieldLangPicker } from '@/components/field-lang-picker';
+import { ImportPanel } from '@/components/import-panel';
 import { MediaFieldCell } from '@/components/media-field-cell';
 import { Navbar } from '@/components/navbar';
 import { fieldLabel, useI18n } from '@/i18n';
@@ -148,6 +150,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     fieldIdsRef.current = fieldIds;
   }, [fieldIds]);
   const [genOpen, setGenOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [cards, setCards] = useState<DraftCard[]>(
     existingDeck?.cards?.length
       ? existingDeck.cards.map((c) => ({ id: c.id, content: [...c.content] }))
@@ -431,6 +434,35 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     setCards((prev) => prev.map((c) => ({ ...c, content: [...c.content, ''] })));
   };
 
+  /**
+   * Adds imported rows after the deck's written cards, dropping blank ones. Rows with more
+   * cells than the deck has columns add columns, up to the deck's limit.
+   */
+  const handleImport = (rows: string[][]) => {
+    const columns = Math.min(MAX_IMPORT_COLUMNS, Math.max(fieldConfigs.length, ...rows.map((r) => r.length)));
+    const added = columns - fieldConfigs.length;
+    if (added > 0) {
+      setColumnSuggestion(null);
+      setFieldConfigs((prev) => {
+        const next = [...prev];
+        for (let i = 0; i < added; i++) {
+          next.push({ label: 'other', type: fieldTypeForLabel('other') ?? 'text', lang: langForNewField(next), role: 'none' });
+        }
+        return next;
+      });
+      setFieldIds((prev) => [...prev, ...Array.from({ length: added }, newFieldId)]);
+    }
+    const runId = Date.now();
+    const fit = (content: readonly string[]) => Array.from({ length: columns }, (_, i) => content[i] ?? '');
+    setCards((prev) => [
+      ...prev.filter((c) => c.content.some((v) => v.trim())).map((c) => ({ ...c, content: fit(c.content) })),
+      ...rows.map((row, n) => ({ id: `draft-import-${runId}-${n}`, content: fit(row) })),
+    ]);
+    setImportOpen(false);
+    setAiError(null);
+    setAiNotice({ message: t('editor.imported', { count: rows.length }) });
+  };
+
   const removeField = (index: number) => {
     if (fieldConfigs.length <= 2) return;
     setColumnSuggestion(null);
@@ -583,8 +615,27 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
             >
               {t('editor.generate')}
             </button>
+            <button
+              type="button"
+              onClick={() => setImportOpen((o) => !o)}
+              aria-expanded={importOpen}
+              className="h-8 px-3 rounded-md border border-border text-xs font-medium flex items-center gap-1.5 hover:bg-muted cursor-pointer"
+            >
+              {t('editor.import')}
+            </button>
           </div>
         </div>
+
+        {importOpen && (
+          <ImportPanel
+            columnNames={fieldNames}
+            newColumnName={fieldLabel(t, 'other')}
+            room={MAX_CARDS_PER_DECK - nonEmptyCardCount}
+            maxCards={MAX_CARDS_PER_DECK}
+            disabled={anyAIBusy}
+            onImport={handleImport}
+          />
+        )}
 
         {genOpen && (
           <div className="rounded-lg border border-border p-3 space-y-3">

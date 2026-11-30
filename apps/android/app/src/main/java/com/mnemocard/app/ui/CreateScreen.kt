@@ -85,16 +85,17 @@ import com.mnemocard.app.rememberCardSpeaker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Items above the card editors in the list: details, Generate with AI, and the card count. */
+/** Items above the card editors in the list: details, Generate with AI and Import, and the card count. */
 private const val ITEMS_BEFORE_CARDS = 3
 
 /**
  * Builds a deck by hand: a title and description, then cards
- * with a term, definition and mnemonic. Generate with AI adds cards to the draft from a topic.
+ * with a term, definition and mnemonic. Generate with AI adds cards to the draft from a topic,
+ * and Import adds them from pasted spreadsheet rows or a CSV / TSV / text file.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CreateScreen(draft: CreateViewModel, onGenerate: () -> Unit, onSaved: () -> Unit) {
+fun CreateScreen(draft: CreateViewModel, onGenerate: () -> Unit, onImport: () -> Unit, onSaved: () -> Unit) {
     val existingDecks by DeckStore.decks.collectAsState()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -157,8 +158,13 @@ fun CreateScreen(draft: CreateViewModel, onGenerate: () -> Unit, onSaved: () -> 
                 }
             }
             item(key = "generate") {
-                FilledTonalButton(onClick = onGenerate, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Generate with AI")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledTonalButton(onClick = onGenerate, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Generate with AI")
+                    }
+                    FilledTonalButton(onClick = onImport, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Import")
+                    }
                 }
             }
             item(key = "count") {

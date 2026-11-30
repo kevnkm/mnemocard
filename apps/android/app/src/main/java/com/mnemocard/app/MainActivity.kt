@@ -34,6 +34,7 @@ import com.mnemocard.app.ui.DeckScreen
 import com.mnemocard.app.ui.ExploreScreen
 import com.mnemocard.app.ui.ForYouFeedScreen
 import com.mnemocard.app.ui.GenerateDeckScreen
+import com.mnemocard.app.ui.ImportCardsScreen
 import com.mnemocard.app.ui.MyDecksScreen
 import com.mnemocard.app.ui.OnboardingScreen
 import com.mnemocard.app.ui.ProfileScreen
@@ -60,6 +61,7 @@ private fun MnemoCardApp() {
     val draft: CreateViewModel = viewModel()
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var generating by rememberSaveable { mutableStateOf(false) }
+    var importing by rememberSaveable { mutableStateOf(false) }
     var showingMyDecks by rememberSaveable { mutableStateOf(false) }
     // An open deck covers the tabs. It's the user's own deck or one loaded in Explore.
     var openDeckId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,6 +100,17 @@ private fun MnemoCardApp() {
                 onAdd = {
                     draft.addGenerated(it)
                     generating = false
+                },
+            )
+        }
+        importing -> {
+            BackHandler { importing = false }
+            ImportCardsScreen(
+                room = draft.room,
+                onClose = { importing = false },
+                onImport = {
+                    draft.addImported(it)
+                    importing = false
                 },
             )
         }
@@ -170,6 +183,7 @@ private fun MnemoCardApp() {
                             Tab.Create -> CreateScreen(
                                 draft = draft,
                                 onGenerate = { generating = true },
+                                onImport = { importing = true },
                                 // Show the new deck where it lands.
                                 onSaved = { tab = Tab.Home },
                             )

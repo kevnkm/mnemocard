@@ -60,6 +60,17 @@ class CreateViewModel : ViewModel() {
         cards += written + deck.cards
     }
 
+    /** How many more cards fit in the deck. */
+    val room: Int
+        get() = DeckStore.MAX_CARDS_PER_DECK - cards.count { !it.isBlank() }
+
+    /** Adds imported cards after the ones already written, dropping blank cards. */
+    fun addImported(imported: List<Card>) {
+        val written = cards.filterNot { it.isBlank() }
+        cards.clear()
+        cards += written + imported
+    }
+
     /**
      * Saves the draft as a deck and starts a new one. Returns null when saved, or the number of
      * a card that has a definition or mnemonic but no term.

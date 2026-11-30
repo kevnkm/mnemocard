@@ -3,7 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Builds a deck by hand: a title and description, then cards
-/// with a term, definition and mnemonic. Generate with AI adds cards to the draft from a topic.
+/// with a term, definition and mnemonic. Generate with AI adds cards to the draft from a topic,
+/// and Import adds them from pasted spreadsheet rows or a CSV / TSV / text file.
 struct CreateView: View {
   @Environment(DeckStore.self) private var store
   /// Called after the deck is saved.
@@ -16,6 +17,7 @@ struct CreateView: View {
   @State private var subject: String?
   @State private var cards = [Card.blank, Card.blank]
   @State private var showingGenerator = false
+  @State private var showingImport = false
   /// The number of a card that has a definition or mnemonic but no term.
   @State private var cardMissingTerm: Int?
   /// Card IDs currently uploading or recording media.
@@ -37,12 +39,21 @@ struct CreateView: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 20) {
             details
-            Button {
-              showingGenerator = true
-            } label: {
-              Text("Generate with AI")
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 12) {
+              Button {
+                showingGenerator = true
+              } label: {
+                Text("Generate with AI")
+                  .font(.body.weight(.semibold))
+                  .frame(maxWidth: .infinity)
+              }
+              Button {
+                showingImport = true
+              } label: {
+                Text("Import")
+                  .font(.body.weight(.semibold))
+                  .frame(maxWidth: .infinity)
+              }
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
@@ -98,6 +109,11 @@ struct CreateView: View {
       }
       .sheet(isPresented: $showingGenerator) {
         GenerateDeckView(initialTopic: title.trimmed, onAdd: addGenerated)
+      }
+      .sheet(isPresented: $showingImport) {
+        ImportCardsView(
+          room: DeckStore.maxCardsPerDeck - cards.filter { !$0.isBlank }.count,
+          onImport: addImported)
       }
       .alert(
         "Card \(cardMissingTerm ?? 0) needs a term",
@@ -179,6 +195,11 @@ struct CreateView: View {
       subject = deck.subject
     }
     withAnimation { cards = cards.filter { !$0.isBlank } + deck.cards }
+  }
+
+  /// Adds imported cards after the ones already written, dropping blank cards.
+  private func addImported(_ imported: [Card]) {
+    withAnimation { cards = cards.filter { !$0.isBlank } + imported }
   }
 
   private func save() {
