@@ -489,7 +489,8 @@ export function saveWebDeck(input: SaveWebDeckInput): StudyDeck {
     icon: input.icon || '📚',
     color: input.color || '#FF7060',
     category: input.category || 'other',
-    subject: input.subject || input.category || 'general',
+    // "" when no library subject fits; the subject picker then shows just the category.
+    subject: input.subject || '',
     tags: [input.category || 'other'],
     fieldConfigs: input.fieldConfigs,
     cards,

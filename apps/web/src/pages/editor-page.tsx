@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 import { AlertTriangle, ChevronDown, ChevronRight, Plus, Sparkles, X } from 'lucide-react';
 import {
@@ -31,11 +31,19 @@ import {
   planColumns,
   relabelField,
   toFieldLabelId,
+  alignCells,
   DECK_THEME_COLORS,
+  LIBRARY_CATEGORIES,
   type FieldConfig,
   type MnemonicPayload,
   type StudyDeck,
 } from '@mnemocard/core';
+import {
+  findBlankColumns,
+  InvalidModelReplyError,
+  type GenerateDeckStage,
+  type GeneratedCardDraft,
+} from '@mnemocard/ai';
 
 import { AgentThinkingText } from '@/components/agent-thinking-text';
 import { DeckAppearance } from '@/components/deck-appearance';
@@ -82,6 +90,14 @@ function formatMnemonicPayload(mnemonic?: MnemonicPayload): string {
 
 const newFieldId = () => `field-${Math.random().toString(36).slice(2, 8)}`;
 
+/**
+ * The deck's subject if it's one of its category's library subjects, else "". Older
+ * decks were saved with "general" or the category id as their subject.
+ */
+function librarySubject(category: string, subject: string): string {
+  return LIBRARY_CATEGORIES.some((c) => c.id === category && c.subjects.includes(subject)) ? subject : '';
+}
+
 function createEmptyCard(len: number): DraftCard {
   return {
     id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -97,13 +113,20 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const [title, setTitle] = useState(existingDeck?.title ?? '');
   const [description, setDescription] = useState(existingDeck?.description ?? '');
   const [category, setCategory] = useState(existingDeck?.category ?? 'other');
-  const [subject, setSubject] = useState(existingDeck?.subject ?? '');
+  const [subject, setSubject] = useState(
+    librarySubject(existingDeck?.category ?? 'other', existingDeck?.subject ?? '')
+  );
   const [icon, setIcon] = useState(existingDeck?.icon ?? '🧠');
   const [color, setColor] = useState(existingDeck?.color ?? DECK_THEME_COLORS[0]);
   const [fieldConfigs, setFieldConfigs] = useState<FieldConfig[]>(
     existingDeck?.fieldConfigs?.length ? normalizeFieldLangs(existingDeck.fieldConfigs) : DEFAULT_FIELDS
   );
   const [fieldIds, setFieldIds] = useState<string[]>(() => fieldConfigs.map(newFieldId));
+  // The columns as they are now, for generated rows that arrive after the user changed them.
+  const fieldIdsRef = useRef(fieldIds);
+  useEffect(() => {
+    fieldIdsRef.current = fieldIds;
+  }, [fieldIds]);
   const [genOpen, setGenOpen] = useState(false);
   const [cards, setCards] = useState<DraftCard[]>(
     existingDeck?.cards?.length
@@ -121,9 +144,9 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const [cardCount, setCardCount] = useState(5);
   const [aiBusy, setAiBusy] = useState(false);
   const [thoughtSummary, setThoughtSummary] = useState('');
-  const [finalResponse, setFinalResponse] = useState('');
+  const [genStage, setGenStage] = useState<GenerateDeckStage | null>(null);
   const [thoughtsExpanded, setThoughtsExpanded] = useState(true);
-  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<{ message: string; detail?: string } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
   const fill = useDeckFill(setCards, fieldIds);
@@ -178,9 +201,36 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
     setAiNotice(null);
     fill.dismiss();
     setThoughtSummary('');
-    setFinalResponse('');
+    setGenStage(null);
     setThoughtsExpanded(true);
     let responseStarted = false;
+    // Fill the deck's own fields in order; an empty memory-aid field falls back to the card's mnemonic.
+    const runId = Date.now();
+    // Generated cells follow the columns as they were when Generate was clicked.
+    const generatedFieldIds = fieldIds;
+    let streamedCount = 0;
+    const toDraftRow = (c: GeneratedCardDraft, n: number): DraftCard => {
+      const mnemonic = formatMnemonicPayload(c.mnemonic);
+      return {
+        id: `draft-ai-${runId}-${n}`,
+        content: fieldConfigs.map(
+          (cfg, i) => c.content[i] || (MNEMONIC_LABELS.has(toFieldLabelId(cfg.label) ?? '') ? mnemonic : '')
+        ),
+      };
+    };
+    // New cards go after the deck's own. The first ones to arrive replace the blank rows;
+    // rows already added are never touched again, so edits made while generating stay.
+    const addRows = (generated: GeneratedCardDraft[]) => {
+      if (!generated.length) return;
+      const rows = generated.map((c, i) => toDraftRow(c, streamedCount + i));
+      const first = streamedCount === 0;
+      streamedCount += generated.length;
+      setCards((prev) => {
+        // Columns may have been added, removed or moved since Generate was clicked.
+        const aligned = rows.map((r) => ({ ...r, content: alignCells(r.content, generatedFieldIds, fieldIdsRef.current) }));
+        return [...(first ? prev.filter((c) => c.content.some((v) => v.trim())) : prev), ...aligned];
+      });
+    };
     try {
       const result = await getHybridAIClient().generateDeck(
         {
@@ -195,45 +245,68 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
           onThought: (summary) => {
             setThoughtSummary(summary);
           },
-          onResponseChunk: (responseText) => {
+          onResponseChunk: () => {
             if (!responseStarted) {
               responseStarted = true;
               setThoughtsExpanded(false);
             }
-            setFinalResponse(responseText);
           },
+          onStage: setGenStage,
+          onCards: addRows,
         }
       );
 
       const draft = result.data;
       if (!title.trim() && draft.title) setTitle(draft.title);
       if (!description.trim() && draft.description) setDescription(draft.description);
-      if (draft.category && draft.category !== category) {
+      // File the deck where the AI placed it in the library, unless the user already
+      // picked a subject, or a category the AI disagrees with.
+      if (!subject && (category === 'other' || draft.category === category)) {
         setCategory(draft.category);
-        setSubject('');
+        setSubject(draft.subject);
       }
 
-      // Fill the deck's own fields in order; an empty memory-aid field falls back to the card's mnemonic.
-      const generated = draft.cards.map((c, idx) => {
-        const mnemonic = formatMnemonicPayload(c.mnemonic);
-        return {
-          id: `draft-ai-${Date.now()}-${idx}`,
-          content: fieldConfigs.map(
-            (cfg, i) => c.content[i] || (MNEMONIC_LABELS.has(toFieldLabelId(cfg.label) ?? '') ? mnemonic : '')
-          ),
-        };
-      });
-      // New cards go after the deck's own, replacing only blank rows.
-      setCards((prev) => [...prev.filter((c) => c.content.some((v) => v.trim())), ...generated]);
+      // The streamed cards are the result's first cards; add the ones that didn't stream.
+      addRows(draft.cards.slice(streamedCount));
 
       setGenOpen(false);
-      setAiNotice(t('editor.generated', { count: draft.cards.length }));
+      // Say which columns were left blank, e.g. a formula column on vocabulary cards.
+      const total = draft.cards.length;
+      const blanks = findBlankColumns(fieldConfigs, draft.cards).map(({ field, cards: count }) =>
+        count === total ? fieldNames[field] : `${fieldNames[field]} (${count}/${total})`
+      );
+      setAiNotice({
+        message: t('editor.generated', { count: total }),
+        detail: blanks.length ? t('editor.generated_blank', { columns: blanks.join(', ') }) : undefined,
+      });
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : t('editor.err_generate'));
+      setAiError(
+        err instanceof Error && !(err instanceof InvalidModelReplyError) ? err.message : t('editor.err_generate')
+      );
     } finally {
       setAiBusy(false);
+      setGenStage(null);
     }
   };
+
+  const stageText = (stage: GenerateDeckStage | null): string => {
+    switch (stage?.stage) {
+      case 'thinking':
+        return stage.heading ? `${stage.heading}…` : t('editor.thinking');
+      case 'writing_details':
+        return t('editor.gen_writing_details');
+      case 'writing_card':
+        return stage.term
+          ? t('editor.gen_writing_card_term', { index: stage.index, total: stage.total, term: stage.term })
+          : t('editor.gen_writing_card', { index: stage.index, total: stage.total });
+      case 'retrying':
+        return t('editor.gen_retrying');
+      default:
+        return t('editor.gen_starting');
+    }
+  };
+  const genStatus = stageText(genStage);
+  const mainTermColumn = findMainTermIndex(fieldConfigs);
 
   const addField = () => {
     const label = 'other';
@@ -435,10 +508,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                 }`}
               >
                 {aiBusy ? (
-                  <AgentThinkingText
-                    text={finalResponse ? t('editor.generating_cards') : t('editor.thinking')}
-                    onPrimary={!deckHasText}
-                  />
+                  <AgentThinkingText text={genStatus} onPrimary={!deckHasText} truncate />
                 ) : (
                   <span>{t('editor.generate')}</span>
                 )}
@@ -453,15 +523,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                   className="w-full px-3 py-2 flex items-center justify-between gap-2 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <span className="font-medium">
-                    <AgentThinkingText
-                      text={
-                        finalResponse
-                          ? t('editor.generating_cards')
-                          : thoughtSummary
-                            ? t('editor.thinking')
-                            : t('editor.preparing_thoughts')
-                      }
-                    />
+                    <AgentThinkingText text={genStatus} />
                   </span>
                   {thoughtSummary &&
                     (thoughtsExpanded ? (
@@ -633,6 +695,28 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                 ))}
               </SortableContext>
             </DndContext>
+
+            {/* The card being generated, until it's finished and becomes a row */}
+            {genStage?.stage === 'writing_card' && (
+              <div
+                aria-hidden="true"
+                className="grid items-center gap-2 py-1 border-b border-border"
+                style={{ gridTemplateColumns: gridCols }}
+              >
+                <span />
+                {fieldConfigs.map((_, fieldIdx) => (
+                  <div
+                    key={fieldIds[fieldIdx]}
+                    className="h-10 px-2 min-w-0 rounded-md bg-muted/50 animate-pulse flex items-center text-sm"
+                  >
+                    {fieldIdx === mainTermColumn && genStage.term && (
+                      <span className="ai-shimmer-text truncate">{genStage.term}</span>
+                    )}
+                  </div>
+                ))}
+                <span />
+              </div>
+            )}
           </div>
         </div>
 
@@ -650,7 +734,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
           role="status"
           className="fixed bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 max-w-sm ml-auto rounded-lg border border-border bg-card text-card-foreground shadow-lg px-3.5 py-2.5 flex items-center gap-3 text-xs font-medium"
         >
-          <span className="text-emerald-600 dark:text-emerald-400">{aiNotice}</span>
+          <span className="flex flex-col gap-0.5">
+            <span className="text-emerald-600 dark:text-emerald-400">{aiNotice.message}</span>
+            {aiNotice.detail && <span className="font-normal text-muted-foreground">{aiNotice.detail}</span>}
+          </span>
           <button
             type="button"
             onClick={() => setAiNotice(null)}
