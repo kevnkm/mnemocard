@@ -8,8 +8,9 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
-  deleteDoc,
   doc,
   documentId,
   getDoc,
@@ -24,6 +25,7 @@ import {
   setDoc,
   startAfter,
   where,
+  writeBatch,
   type Query,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
@@ -31,6 +33,8 @@ import {
 import { buildDeckSearchKeywords, type StudyDeck } from '@mnemocard/core';
 
 export const DECK_PAGE_SIZE = 20;
+export const MAX_OWNED_DECKS = 3;
+export const MAX_CARDS_PER_DECK = 100;
 
 export interface AuthUser {
   uid: string;
@@ -307,25 +311,34 @@ export function startCloudDecks(
 
     save(deck) {
       if (!currentUser) return;
-      const ref = doc(db, 'decks', deck.id);
+      const deckRef = doc(db, 'decks', deck.id);
+      const quotaRef = doc(db, 'users', currentUser.uid, 'meta', 'quota');
       const { id, inMyDecks, ...rest } = deck;
       void id;
       void inMyDecks;
-      setDoc(ref, {
+      const batch = writeBatch(db);
+      batch.set(deckRef, {
         ...rest,
         cardCount: deck.cards.length,
         searchKeywords: buildDeckSearchKeywords(deck),
         ownerId: currentUser.uid,
         isOfficial: false,
         isPublicSynced: true,
-      }).catch((err) => console.warn('[Firestore] Saving deck failed', err));
+      });
+      batch.set(quotaRef, { deckIds: arrayUnion(deck.id) }, { merge: true });
+      batch.commit().catch((err) => console.warn('[Firestore] Saving deck failed', err));
     },
 
     remove(deckId) {
       if (!currentUser) return;
-      deleteDoc(doc(db, 'decks', deckId)).catch((err) =>
-        console.warn('[Firestore] Deleting deck failed', err)
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'decks', deckId));
+      batch.set(
+        doc(db, 'users', currentUser.uid, 'meta', 'quota'),
+        { deckIds: arrayRemove(deckId) },
+        { merge: true }
       );
+      batch.commit().catch((err) => console.warn('[Firestore] Deleting deck failed', err));
     },
   };
 }

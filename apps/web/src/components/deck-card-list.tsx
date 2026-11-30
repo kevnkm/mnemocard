@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Pause, Play } from 'lucide-react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import type { StudyDeck } from '@mnemocard/core';
 
 import { MathText } from '@/components/math-text';
 import { fieldLabel, useI18n } from '@/i18n';
+import { speakField, stopWebSpeech } from '@/lib/speech';
 
 const ESTIMATED_ROW_HEIGHT = 76;
 
@@ -20,6 +22,23 @@ export function DeckCardList({ deck }: { deck: Pick<StudyDeck, 'cards' | 'fieldC
 
   // Distance from the top of the document to the list; kept current on every render.
   const [scrollMargin, setScrollMargin] = useState(0);
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+
+  useEffect(() => () => stopWebSpeech(), []);
+
+  const toggleAudio = (key: string, label: string, url: string) => {
+    if (playingKey === key) {
+      stopWebSpeech();
+      setPlayingKey(null);
+      return;
+    }
+    setPlayingKey(key);
+    speakField(
+      { label, type: 'audio', content: url },
+      [],
+      { onEnd: () => setPlayingKey((curr) => (curr === key ? null : curr)) }
+    );
+  };
 
   const virtualizer = useWindowVirtualizer({
     count: deck.cards.length,
@@ -77,6 +96,26 @@ export function DeckCardList({ deck }: { deck: Pick<StudyDeck, 'cards' | 'fieldC
                         loading="lazy"
                         className="h-16 w-28 rounded-md object-cover border border-border"
                       />
+                    ) : cfg.type === 'audio' && card.content[idx] ? (
+                      (() => {
+                        const audioKey = `${card.id}:${idx}`;
+                        const isPlaying = playingKey === audioKey;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => toggleAudio(audioKey, cfg.label, card.content[idx]!)}
+                            aria-label={isPlaying ? t('editor.media_pause') : t('editor.media_play')}
+                            className="h-8 px-2.5 rounded-md border border-border bg-muted/40 hover:bg-muted inline-flex items-center gap-1.5 text-xs font-medium text-foreground cursor-pointer"
+                          >
+                            {isPlaying ? (
+                              <Pause className="w-3.5 h-3.5 fill-current" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            )}
+                            <span>{isPlaying ? t('editor.media_playing') : t('editor.media_play')}</span>
+                          </button>
+                        );
+                      })()
                     ) : (
                       <div
                         className={`break-words ${

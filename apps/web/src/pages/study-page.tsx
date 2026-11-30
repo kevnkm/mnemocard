@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Play,
   Shuffle,
   Volume2,
   VolumeX,
@@ -348,6 +349,18 @@ function CardsView({
                               alt={face.label}
                               className="m-auto max-h-full max-w-full rounded-lg object-contain border border-border"
                             />
+                          ) : face.type === 'audio' && face.content ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                speakField(face, faces);
+                              }}
+                              aria-label={t('common.speak')}
+                              className="m-auto w-20 h-20 rounded-xl bg-primary text-primary-foreground flex items-center justify-center hover:opacity-90 active:scale-95 transition-transform cursor-pointer"
+                            >
+                              <Play className="w-8 h-8 fill-current ml-0.5" />
+                            </button>
                           ) : (
                             <h2
                               className={`m-auto w-full [overflow-wrap:anywhere] whitespace-pre-wrap leading-tight font-semibold ${contentSizeClass(face.content.length)}`}

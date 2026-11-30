@@ -50,11 +50,7 @@ export default function DeckDetailPage() {
   const color = resolveDeckColor(deck.color);
   const isOwner = isOwnedDeck(deck, currentUid);
 
-  const handleDuplicate = async () => {
-    if (isFirebaseConfigured && !authUser) {
-      const signedIn = await signInWithGoogle();
-      if (!signedIn) return;
-    }
+  const handleDuplicate = () => {
     const copy = duplicateWebDeck(deck.id);
     if (copy) {
       void navigate(`/deck/${copy.id}`);
@@ -114,7 +110,7 @@ export default function DeckDetailPage() {
                   {t('common.edit')}
                 </Link>
               )}
-              <button type="button" onClick={() => void handleDuplicate()} className={textBtn}>
+              <button type="button" onClick={handleDuplicate} className={textBtn}>
                 {t('common.duplicate')}
               </button>
               {isOwner && (
@@ -129,6 +125,22 @@ export default function DeckDetailPage() {
             </div>
           </div>
         </header>
+
+        {isFirebaseConfigured && !authUser && isOwner && (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+          >
+            <span>{t('editor.local_only_notice')}</span>
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              className="font-medium text-foreground underline underline-offset-2 hover:opacity-80 cursor-pointer shrink-0"
+            >
+              {t('auth.sign_in')}
+            </button>
+          </div>
+        )}
 
         <DeckCardList deck={deck} />
       </main>
