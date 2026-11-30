@@ -8,6 +8,7 @@ struct DeckDetailView: View {
   @Environment(StudyStore.self) private var study
   /// The due cards when Review was tapped, fixed so reviewing doesn't reshuffle the session.
   @State private var reviewDeck: Deck?
+  @State private var speaker = CardSpeaker()
 
   /// Studied cards whose next FSRS review has come.
   private var dueCards: [Card] { study.dueCards(in: deck) }
@@ -16,7 +17,13 @@ struct DeckDetailView: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 12) {
         header
-        ForEach(deck.cards) { CardTile(card: $0, labels: deck.labels ?? CardLabels()) }
+        ForEach(deck.cards) { card in
+          CardTile(
+            card: card,
+            labels: deck.labels ?? CardLabels(),
+            playingAudioURL: speaker.speakingText,
+            onToggleAudio: { url in speaker.playAudio(urlString: url, toggle: true) })
+        }
       }
       .padding(.horizontal, 20)
       .padding(.top, 8)
@@ -25,6 +32,7 @@ struct DeckDetailView: View {
     .background(Color(.systemGroupedBackground))
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(item: $reviewDeck) { DeckView(deck: $0) }
+    .onDisappear { speaker.stop() }
   }
 
   private var header: some View {
@@ -113,6 +121,8 @@ struct DeckDetailView: View {
 private struct CardTile: View {
   let card: Card
   let labels: CardLabels
+  var playingAudioURL: String? = nil
+  var onToggleAudio: ((String) -> Void)? = nil
   @Environment(StudyStore.self) private var study
   @Environment(OnboardingStore.self) private var onboarding: OnboardingStore?
   @State private var isGenerating = false
@@ -122,7 +132,36 @@ private struct CardTile: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      MathText(text: card.term, isLatex: labels.term.isLatexLabel, style: .title3, weight: .bold)
+      if !card.term.isEmpty {
+        MathText(text: card.term, isLatex: labels.term.isLatexLabel, style: .title3, weight: .bold)
+      }
+      if let imageUrl = card.imageUrl, let url = URL(string: imageUrl) {
+        AsyncImage(url: url) { phase in
+          if case .success(let image) = phase {
+            image
+              .resizable()
+              .scaledToFit()
+              .frame(maxWidth: .infinity, maxHeight: 180, alignment: .leading)
+              .clipShape(.rect(cornerRadius: 12, style: .continuous))
+              .padding(.top, 4)
+          }
+        }
+      }
+      if let audioUrl = card.audioUrl, !audioUrl.isEmpty, let onToggleAudio {
+        let isPlaying = playingAudioURL == audioUrl
+        Button {
+          onToggleAudio(audioUrl)
+        } label: {
+          Label(isPlaying ? "Stop audio" : "Play audio", systemImage: isPlaying ? "stop.fill" : "play.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+      }
       if !card.definition.isEmpty {
         MathText(
           text: card.definition, isLatex: labels.definition.isLatexLabel, style: .subheadline,

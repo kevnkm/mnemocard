@@ -21,10 +21,18 @@ enum CardSpeech {
     "ar": "sa", "hi": "in", "th": "th", "el": "gr", "he": "il",
   ]
 
-  /// Whether a card side has anything worth reading aloud.
+  /// Whether a card side has anything worth reading aloud or playing.
   static func canSpeak(label: String, text: String) -> Bool {
     if silentLabels.contains(label.lowercased()) { return false }
     return !cleanForSpeech(text, label: label).isEmpty
+  }
+
+  static func canSpeak(_ face: CardFace) -> Bool {
+    switch face.kind {
+    case .image: return false
+    case .audio: return !face.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    case .text: return canSpeak(label: face.label, text: face.text)
+    }
   }
 
   /// Normalizes a field language tag for `AVSpeechSynthesisVoice` and falls back to script
@@ -238,6 +246,8 @@ final class CardSpeaker {
 
   private let synthesizer = AVSpeechSynthesizer()
   private let delegateProxy: DelegateProxy
+  private var audioPlayer: AVPlayer?
+  private var audioEndObserver: NSObjectProtocol?
 
   init() {
     let proxy = DelegateProxy()
@@ -248,6 +258,50 @@ final class CardSpeaker {
         self?.speakingText = nil
       }
     }
+  }
+
+  func speak(_ face: CardFace, toggle: Bool = true) {
+    switch face.kind {
+    case .image:
+      stop()
+    case .audio:
+      playAudio(urlString: face.text, toggle: toggle)
+    case .text:
+      speak(text: face.text, label: face.label, lang: face.lang, toggle: toggle)
+    }
+  }
+
+  func playAudio(urlString: String, toggle: Bool = true) {
+    let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, let url = URL(string: trimmed) else {
+      stop()
+      return
+    }
+    if toggle && speakingText == trimmed {
+      stop()
+      return
+    }
+
+    stop()
+
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
+    try? session.setActive(true, options: .notifyOthersOnDeactivation)
+
+    let item = AVPlayerItem(url: url)
+    let player = AVPlayer(playerItem: item)
+    audioPlayer = player
+    speakingText = trimmed
+    audioEndObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        if self?.speakingText == trimmed {
+          self?.stop()
+        }
+      }
+    }
+    player.play()
   }
 
   func speak(text: String, label: String, lang: String? = nil, toggle: Bool = true) {
@@ -280,6 +334,12 @@ final class CardSpeaker {
     if synthesizer.isSpeaking {
       synthesizer.stopSpeaking(at: .immediate)
     }
+    if let observer = audioEndObserver {
+      NotificationCenter.default.removeObserver(observer)
+      audioEndObserver = nil
+    }
+    audioPlayer?.pause()
+    audioPlayer = nil
     speakingText = nil
   }
 

@@ -229,7 +229,7 @@ struct ForYouFeedView: View {
               progress: slot == index ? faceProgress : CGFloat(faceByCard[slot] ?? 0),
               speakingText: slot == index ? speaker.speakingText : nil,
               onSpeak: { face in
-                speaker.speak(text: face.text, label: face.label, lang: face.lang, toggle: true)
+                speaker.speak(face, toggle: true)
               },
               badge: item.source.badge,
               deckFooter: (

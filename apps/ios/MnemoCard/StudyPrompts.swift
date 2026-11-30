@@ -55,12 +55,12 @@ enum MnemonicPrompt {
       .prefix(maxInterests)
     let imagery =
       interests.isEmpty
-      ? "Use vivid, concrete everyday imagery."
-      : "Build the image around one of the learner's interests: \(interests.joined(separator: ", "))."
+      ? "Use vivid, concrete everyday imagery. Use a sound-alike, story, acronym or analogy, whichever fits best."
+      : "Set it in a scene from one of the learner's interests: \(interests.joined(separator: ", ")). A sound-alike, story, acronym or analogy can carry it, whichever fits best, but the scene must come from an interest."
     return """
       Write one vivid, memorable mnemonic in \(language) that links the term to its meaning.
       \(imagery)
-      Use a sound-alike, story, acronym or analogy, whichever fits best. Keep it to one or two sentences and keep the facts accurate.
+      Keep it to one or two sentences and keep the facts accurate.
       Term: \(term)
       Meaning: \(definition)
       Return ONLY valid JSON:

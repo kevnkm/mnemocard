@@ -16,10 +16,17 @@ struct Account: Equatable {
   }
 }
 
+enum CardFaceKind: Hashable {
+  case text
+  case image
+  case audio
+}
+
 struct CardFace: Hashable {
   let label: String
   let text: String
   let lang: String?
+  var kind: CardFaceKind = .text
 }
 
 struct Card: Identifiable, Codable, Hashable {
@@ -27,14 +34,29 @@ struct Card: Identifiable, Codable, Hashable {
   var term: String
   var definition: String
   var mnemonic: String
+  var imageUrl: String? = nil
+  var audioUrl: String? = nil
 
-  /// The sides a card steps through: the term, then the definition and notes when present.
+  /// The sides a card steps through: term, optional image/audio, then definition and notes.
   func faces(_ labels: CardLabels, langs: CardLanguages? = nil) -> [CardFace] {
-    [
-      CardFace(label: labels.term, text: term, lang: langs?.term),
-      CardFace(label: labels.definition, text: definition, lang: langs?.definition),
-      CardFace(label: labels.notes, text: mnemonic, lang: langs?.notes),
-    ].filter { !$0.text.isEmpty }
+    var result: [CardFace] = []
+    if !term.isEmpty {
+      result.append(CardFace(label: labels.term, text: term, lang: langs?.term, kind: .text))
+    }
+    if let imageUrl, !imageUrl.isEmpty {
+      result.append(CardFace(label: "Image", text: imageUrl, lang: nil, kind: .image))
+    }
+    if let audioUrl, !audioUrl.isEmpty {
+      result.append(CardFace(label: "Audio", text: audioUrl, lang: nil, kind: .audio))
+    }
+    if !definition.isEmpty {
+      result.append(
+        CardFace(label: labels.definition, text: definition, lang: langs?.definition, kind: .text))
+    }
+    if !mnemonic.isEmpty {
+      result.append(CardFace(label: labels.notes, text: mnemonic, lang: langs?.notes, kind: .text))
+    }
+    return result
   }
 }
 
@@ -110,12 +132,27 @@ extension Deck {
         id: card["id"] as? String ?? UUID().uuidString,
         term: faces.term,
         definition: faces.definition,
-        mnemonic: faces.notes)
+        mnemonic: faces.notes,
+        imageUrl: faces.imageUrl,
+        audioUrl: faces.audioUrl)
     }
   }
 
   var firestoreData: [String: Any] {
-    [
+    let hasImage = cards.contains { !($0.imageUrl ?? "").isEmpty }
+    let hasAudio = cards.contains { !($0.audioUrl ?? "").isEmpty }
+    var configs: [[String: Any]] = [
+      ["label": "term", "type": "text", "lang": "en", "role": "subject"],
+      ["label": "definition", "type": "text", "lang": "en", "role": "target"],
+      ["label": "mnemonics", "type": "text", "lang": "en", "role": "none"],
+    ]
+    if hasImage {
+      configs.append(["label": "image", "type": "image", "lang": "en", "role": "none"])
+    }
+    if hasAudio {
+      configs.append(["label": "audio", "type": "audio", "lang": "en", "role": "none"])
+    }
+    return [
       "title": title,
       "description": summary,
       "icon": "🧠",
@@ -123,16 +160,15 @@ extension Deck {
       "category": category ?? "other",
       "subject": subject ?? "",
       "tags": [category ?? "other"],
-      "fieldConfigs": [
-        ["label": "term", "type": "text", "lang": "en", "role": "subject"],
-        ["label": "definition", "type": "text", "lang": "en", "role": "target"],
-        ["label": "mnemonics", "type": "text", "lang": "en", "role": "none"],
-      ],
+      "fieldConfigs": configs,
       "cards": cards.enumerated().map { index, card in
-        [
+        var content = [card.term, card.definition, card.mnemonic]
+        if hasImage { content.append(card.imageUrl ?? "") }
+        if hasAudio { content.append(card.audioUrl ?? "") }
+        return [
           "id": card.id,
           "deckId": id,
-          "content": [card.term, card.definition, card.mnemonic],
+          "content": content,
           "orderIndex": index,
           "mnemonic": NSNull(),
           "createdAt": createdAt,
@@ -148,9 +184,8 @@ extension Deck {
 }
 
 /// Which of a deck's fields hold each card's term (the `subject` field), definition (the
-/// `target` field) and notes (the other fields, one per line), like `buildSkimFaces` in
-/// packages/core/src/skim.ts. Image, audio and video fields are skipped because the app only
-/// shows text.
+/// `target` field), notes (other text fields), and optional image/audio URLs, like
+/// `buildSkimFaces` in packages/core/src/skim.ts.
 private struct FieldLayout {
   let fields: [[String: Any]]
   let subject: Int
@@ -179,19 +214,32 @@ private struct FieldLayout {
     return labels
   }
 
-  func faces(_ content: [String]) -> (term: String, definition: String, notes: String)? {
-    let text = (0..<max(fields.count, content.count, 2)).map { index -> String in
+  func faces(_ content: [String])
+    -> (term: String, definition: String, notes: String, imageUrl: String?, audioUrl: String?)?
+  {
+    let count = max(fields.count, content.count, 2)
+    let text = (0..<count).map { index -> String in
       guard isText(index), index < content.count else { return "" }
       return content[index].trimmingCharacters(in: .whitespacesAndNewlines)
     }
+    let imageUrl = (0..<count).compactMap { index -> String? in
+      guard fieldType(index) == "image", index < content.count else { return nil }
+      let v = content[index].trimmingCharacters(in: .whitespacesAndNewlines)
+      return v.isEmpty ? nil : v
+    }.first
+    let audioUrl = (0..<count).compactMap { index -> String? in
+      guard fieldType(index) == "audio", index < content.count else { return nil }
+      let v = content[index].trimmingCharacters(in: .whitespacesAndNewlines)
+      return v.isEmpty ? nil : v
+    }.first
     var term = text[subject]
     var definition = text[target]
     if term.isEmpty { (term, definition) = (definition, "") }
-    guard !term.isEmpty else { return nil }
+    guard !term.isEmpty || imageUrl != nil || audioUrl != nil else { return nil }
     let notes = text.indices
       .filter { $0 != subject && $0 != target && !text[$0].isEmpty }
       .map { text[$0] }
-    return (term, definition, notes.joined(separator: "\n"))
+    return (term, definition, notes.joined(separator: "\n"), imageUrl, audioUrl)
   }
 
   var langs: CardLanguages {
@@ -201,8 +249,13 @@ private struct FieldLayout {
     return CardLanguages(term: lang(subject), definition: lang(target), notes: notesLang)
   }
 
+  private func fieldType(_ index: Int) -> String {
+    guard index < fields.count else { return "text" }
+    return fields[index]["type"] as? String ?? "text"
+  }
+
   private func isText(_ index: Int) -> Bool {
-    index >= fields.count || (fields[index]["type"] as? String ?? "text") == "text"
+    fieldType(index) == "text"
   }
 
   private func label(_ index: Int) -> String? {

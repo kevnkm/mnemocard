@@ -9,12 +9,16 @@ import Observation
 /// `mergeRemoteDecks` in packages/core/src/deck-sync.ts.
 @Observable
 final class DeckStore {
+  static let maxDecks = 3
+  static let maxCardsPerDeck = 100
+
   private(set) var decks: [Deck] = []
   /// The signed-in Firebase user, or nil while signed out or when Firebase isn't configured.
   private(set) var account: Account?
 
   @ObservationIgnored private let fileURL: URL
   @ObservationIgnored private var userDecks: CollectionReference?
+  @ObservationIgnored private var userQuota: DocumentReference?
   @ObservationIgnored private var listener: ListenerRegistration?
   @ObservationIgnored private var authHandle: AuthStateDidChangeListenerHandle?
   @ObservationIgnored private var serverSynced = false
@@ -36,8 +40,12 @@ final class DeckStore {
     let removed = offsets.map { decks[$0] }
     decks.remove(atOffsets: offsets)
     saveLocal()
+    guard let userDecks, let userQuota else { return }
     for deck in removed {
-      userDecks?.document(deck.id).delete { error in
+      let batch = Firestore.firestore().batch()
+      batch.deleteDocument(userDecks.document(deck.id))
+      batch.setData(["deckIds": FieldValue.arrayRemove([deck.id])], forDocument: userQuota, merge: true)
+      batch.commit { error in
         if let error { print("[Firestore] Deleting a deck failed: \(error)") }
       }
     }
@@ -64,8 +72,10 @@ final class DeckStore {
   private func listen(uid: String) {
     listener?.remove()
     serverSynced = false
-    let collection = Firestore.firestore().collection("users").document(uid).collection("decks")
+    let userDoc = Firestore.firestore().collection("users").document(uid)
+    let collection = userDoc.collection("decks")
     userDecks = collection
+    userQuota = userDoc.collection("meta").document("quota")
     listener = collection.order(by: "createdAt", descending: true)
       .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
         guard let snapshot else {
@@ -102,7 +112,11 @@ final class DeckStore {
 
   private func upload(_ deck: Deck) {
     // Before sign-in finishes, the first server snapshot uploads it instead.
-    userDecks?.document(deck.id).setData(deck.firestoreData) { error in
+    guard let userDecks, let userQuota else { return }
+    let batch = Firestore.firestore().batch()
+    batch.setData(deck.firestoreData, forDocument: userDecks.document(deck.id))
+    batch.setData(["deckIds": FieldValue.arrayUnion([deck.id])], forDocument: userQuota, merge: true)
+    batch.commit { error in
       if let error { print("[Firestore] Saving a deck failed: \(error)") }
     }
   }

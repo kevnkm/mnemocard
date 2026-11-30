@@ -79,13 +79,13 @@ struct DeckView: View {
       let faces = currentFaces
       guard faceIndex < faces.count else { return }
       let face = faces[faceIndex]
-      guard CardSpeech.canSpeak(label: face.label, text: face.text) else {
+      guard CardSpeech.canSpeak(face) else {
         speaker.stop()
         return
       }
       try? await Task.sleep(for: .milliseconds(120))
       guard !Task.isCancelled else { return }
-      speaker.speak(text: face.text, label: face.label, lang: face.lang, toggle: false)
+      speaker.speak(face, toggle: false)
     }
     .onDisappear {
       speaker.stop()
@@ -163,7 +163,7 @@ struct DeckView: View {
               progress: slot == index ? faceProgress : CGFloat(faceByCard[slot] ?? 0),
               speakingText: slot == index ? speaker.speakingText : nil,
               onSpeak: { face in
-                speaker.speak(text: face.text, label: face.label, lang: face.lang, toggle: true)
+                speaker.speak(face, toggle: true)
               })
           }
         }
@@ -468,23 +468,57 @@ private struct FaceSlide: View {
         .font(.caption2.weight(.heavy))
         .tracking(2)
         .foregroundStyle(.secondary)
-      MathText(text: face.text, isLatex: face.label.isLatexLabel, style: style, weight: .bold)
-        .multilineTextAlignment(.center)
-        .minimumScaleFactor(0.5)
-      if CardSpeech.canSpeak(label: face.label, text: face.text) {
+      switch face.kind {
+      case .image:
+        if let url = URL(string: face.text) {
+          AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+              image
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: 280)
+                .clipShape(.rect(cornerRadius: 16, style: .continuous))
+            case .failure:
+              Image(systemName: "photo")
+                .font(.largeTitle)
+                .foregroundStyle(.tertiary)
+            default:
+              ProgressView()
+                .frame(height: 120)
+            }
+          }
+        }
+      case .audio:
         Button(action: onSpeak) {
-          Image(systemName: isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
-            .font(.body.weight(.semibold))
-            .foregroundStyle(isSpeaking ? Color.accentColor : Color.secondary)
-            .frame(width: 44, height: 44)
-            .background(
-              isSpeaking ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
-              in: .circle
-            )
+          Image(systemName: isSpeaking ? "stop.fill" : "play.fill")
+            .font(.system(size: 32, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 84, height: 84)
+            .background(Color.accentColor, in: .rect(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)
-        .padding(.top, 6)
-        .accessibilityLabel(isSpeaking ? "Stop speaking" : "Speak")
+        .padding(.top, 4)
+        .accessibilityLabel(isSpeaking ? "Stop audio" : "Play audio")
+      case .text:
+        MathText(text: face.text, isLatex: face.label.isLatexLabel, style: style, weight: .bold)
+          .multilineTextAlignment(.center)
+          .minimumScaleFactor(0.5)
+        if CardSpeech.canSpeak(face) {
+          Button(action: onSpeak) {
+            Image(systemName: isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
+              .font(.body.weight(.semibold))
+              .foregroundStyle(isSpeaking ? Color.accentColor : Color.secondary)
+              .frame(width: 44, height: 44)
+              .background(
+                isSpeaking ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
+                in: .circle
+              )
+          }
+          .buttonStyle(.plain)
+          .padding(.top, 6)
+          .accessibilityLabel(isSpeaking ? "Stop speaking" : "Speak")
+        }
       }
     }
     .padding(.horizontal, 28)
