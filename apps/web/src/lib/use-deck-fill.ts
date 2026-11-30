@@ -125,6 +125,13 @@ export function useDeckFill<C extends FillableCard>(
     setResult(null);
   }, [lastWrites, setCards]);
 
+  /** Accepts the filled cells, clearing their AI highlight and dismissing the result. */
+  const confirm = useCallback(() => {
+    setAiValues(new Map());
+    setLastWrites([]);
+    setResult(null);
+  }, []);
+
   const dismiss = useCallback(() => setResult(null), []);
 
   /** Whether `value` in this cell is still what AI wrote there. */
@@ -142,6 +149,7 @@ export function useDeckFill<C extends FillableCard>(
     run,
     cancel,
     undo,
+    confirm,
     dismiss,
     isAIFilled,
   };

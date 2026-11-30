@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +49,9 @@ import com.mnemocard.app.HybridAI
 import com.mnemocard.app.HybridResponse
 import kotlinx.coroutines.launch
 
-private val CARD_COUNTS = listOf(3, 5, 8, 12)
+private const val MIN_CARD_COUNT = 10
+private const val MAX_CARD_COUNT = 50
+private const val CARD_COUNT_STEP = 10
 
 /**
  * Generates cards from a topic or notes, then hands them to the deck editor through `onAdd`.
@@ -64,7 +65,7 @@ fun GenerateDeckScreen(initialTopic: String, onClose: () -> Unit, onAdd: (Deck) 
     val configured = remember { HybridAI.isConfigured(context) }
 
     var topic by remember { mutableStateOf(initialTopic) }
-    var cardCount by remember { mutableIntStateOf(5) }
+    var cardCount by remember { mutableIntStateOf(MIN_CARD_COUNT) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Pair<Deck, HybridResponse>?>(null) }
@@ -149,14 +150,34 @@ fun GenerateDeckScreen(initialTopic: String, onClose: () -> Unit, onAdd: (Deck) 
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CARD_COUNTS.forEach { count ->
-                    FilterChip(
-                        selected = cardCount == count,
-                        onClick = { cardCount = count },
-                        label = { Text("$count cards") },
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { cardCount = (cardCount - CARD_COUNT_STEP).coerceAtLeast(MIN_CARD_COUNT) },
+                    enabled = !busy && cardCount > MIN_CARD_COUNT,
+                ) {
+                    Text("−")
                 }
+                Text(
+                    "$cardCount cards",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                OutlinedButton(
+                    onClick = { cardCount = (cardCount + CARD_COUNT_STEP).coerceAtMost(MAX_CARD_COUNT) },
+                    enabled = !busy && cardCount < MAX_CARD_COUNT,
+                ) {
+                    Text("+")
+                }
+            }
+            if (cardCount >= 20) {
+                Text(
+                    text = "Generating 20+ cards takes noticeably longer.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
             }
             Button(
                 onClick = ::generate,

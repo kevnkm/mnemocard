@@ -215,17 +215,19 @@ export function FillPanel({
   );
 }
 
-/** How the last fill went, with Undo and an optional follow-up fix. */
+/** Toast showing how the last fill went, with Confirm, Undo, and an optional follow-up fix. */
 export function FillResultBar({
   result,
   canUndo,
   onUndo,
+  onConfirm,
   onDismiss,
   hint,
 }: {
   result: FillDeckResult;
   canUndo: boolean;
   onUndo: () => void;
+  onConfirm: () => void;
   onDismiss: () => void;
   hint?: { message: string; action?: { label: string; onClick: () => void } };
 }) {
@@ -240,7 +242,7 @@ export function FillResultBar({
     return (
       <div
         role="status"
-        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300"
+        className="fixed bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 max-w-md ml-auto rounded-lg border border-amber-500/40 bg-card text-amber-800 dark:text-amber-300 shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -252,7 +254,7 @@ export function FillResultBar({
             <button
               type="button"
               onClick={hint.action.onClick}
-              className="px-2 py-0.5 rounded border border-current font-medium hover:bg-amber-500/10 cursor-pointer"
+              className="px-2 py-1 rounded border border-current font-medium hover:bg-amber-500/10 cursor-pointer"
             >
               {hint.action.label}
             </button>
@@ -271,26 +273,38 @@ export function FillResultBar({
   }
 
   return (
-    <div role="status" className="space-y-1 text-xs">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div
+      role="status"
+      className="fixed bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 max-w-md ml-auto rounded-lg border border-border bg-card text-card-foreground shadow-lg px-3.5 py-2.5 space-y-1.5 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <span className="font-semibold text-emerald-600 dark:text-emerald-400">{parts.join(' · ')}</span>
-        {canUndo && (
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={onUndo}
-            className="font-medium underline underline-offset-2 hover:no-underline cursor-pointer"
+            onClick={onConfirm}
+            className="px-2 py-1 rounded bg-primary text-primary-foreground font-medium hover:opacity-90 cursor-pointer"
           >
-            {t('editor.undo')}
+            {t('editor.confirm')}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label={t('editor.dismiss')}
-          className="text-muted-foreground hover:text-foreground cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+          {canUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              className="px-2 py-1 rounded border border-border font-medium hover:bg-muted cursor-pointer"
+            >
+              {t('editor.undo')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t('editor.dismiss')}
+            className="p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
       {hint && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
-import { AlertTriangle, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { AlertTriangle, ChevronDown, ChevronRight, Minus, Plus, X } from 'lucide-react';
 import {
   DndContext,
   KeyboardSensor,
@@ -59,8 +59,10 @@ import { SortableItem } from '@/components/sortable-item';
 import { SubjectDropdown } from '@/components/subject-dropdown';
 import { FieldLabelDropdown } from '@/components/field-label-dropdown';
 import { FieldLangPicker } from '@/components/field-lang-picker';
+import { MediaFieldCell } from '@/components/media-field-cell';
 import { Navbar } from '@/components/navbar';
 import { fieldLabel, useI18n } from '@/i18n';
+import { MAX_CARDS_PER_DECK, MAX_OWNED_DECKS } from '@/lib/cloud-decks';
 import { getHybridAIClient, isFirebaseConfigured } from '@/lib/firebase';
 import { useColumnIssues } from '@/lib/column-issues';
 import { saveWebDeck, signInWithGoogle, useWebStore } from '@/lib/local-store';
@@ -114,7 +116,19 @@ function createEmptyCard(len: number): DraftCard {
 function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   const navigate = useNavigate();
   const { t, locale } = useI18n();
-  const { preferences } = useWebStore();
+  const { preferences, currentUid, authUser } = useWebStore();
+  const [busyMediaCells, setBusyMediaCells] = useState<Set<string>>(() => new Set());
+  const setMediaCellBusy = useCallback((cellKey: string, busy: boolean) => {
+    setBusyMediaCells((prev) => {
+      const has = prev.has(cellKey);
+      if (busy === has) return prev;
+      const next = new Set(prev);
+      if (busy) next.add(cellKey);
+      else next.delete(cellKey);
+      return next;
+    });
+  }, []);
+  const anyMediaBusy = busyMediaCells.size > 0;
 
   const [title, setTitle] = useState(existingDeck?.title ?? '');
   const [description, setDescription] = useState(existingDeck?.description ?? '');
@@ -147,7 +161,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 
   // Hybrid AI generator state
   const [aiTopic, setAiTopic] = useState('');
-  const [cardCount, setCardCount] = useState(5);
+  const [cardCount, setCardCount] = useState(10);
   const [aiBusy, setAiBusy] = useState(false);
   const [checkingColumns, setCheckingColumns] = useState(false);
   const [columnSuggestion, setColumnSuggestion] = useState<ColumnSuggestion | null>(null);
@@ -159,7 +173,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 
   const fill = useDeckFill(setCards, fieldIds);
   const anyAIBusy = aiBusy || fill.busy || checkingColumns;
-  const deckHasText = cards.some((c) => c.content.some((v) => v.trim()));
+  const nonEmptyCardCount = cards.filter((c) => c.content.some((v) => v.trim())).length;
+  const deckHasText = nonEmptyCardCount > 0;
+  const maxGenerateCount = Math.min(50, Math.max(0, MAX_CARDS_PER_DECK - nonEmptyCardCount));
+  const effectiveCardCount = maxGenerateCount > 0 ? Math.min(cardCount, maxGenerateCount) : 0;
 
   // Display names; repeated labels carry their language ("Definition (KO)").
   const fieldNames = useMemo(
@@ -197,12 +214,16 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   };
 
   const runGenerate = async (activeFields: FieldConfig[], activeFieldIds: string[]) => {
-    const topic = aiTopic.trim() || title.trim();
+    const topic = (aiTopic.trim() || title.trim()).slice(0, 2000);
     const mainTerm = findMainTermIndex(activeFields);
     const termColumn = mainTerm !== -1 ? mainTerm : activeFields.findIndex((f) => f.type === 'text');
     const existingTerms = cards.map((c) => c.content[termColumn] ?? '').filter((v) => v.trim());
     if (!topic) {
       setAiError(t('editor.err_topic'));
+      return;
+    }
+    if (effectiveCardCount <= 0) {
+      setAiError(t('editor.err_card_limit', { max: MAX_CARDS_PER_DECK }));
       return;
     }
 
@@ -246,7 +267,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       const result = await getHybridAIClient().generateDeck(
         {
           topicOrNotes: topic,
-          cardCount,
+          cardCount: effectiveCardCount,
           category,
           interests: preferences.interests,
           fieldConfigs: activeFields,
@@ -307,9 +328,13 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
   };
 
   const handleGenerate = async () => {
-    const topic = aiTopic.trim() || title.trim();
+    const topic = (aiTopic.trim() || title.trim()).slice(0, 2000);
     if (!topic) {
       setAiError(t('editor.err_topic'));
+      return;
+    }
+    if (effectiveCardCount <= 0) {
+      setAiError(t('editor.err_card_limit', { max: MAX_CARDS_PER_DECK }));
       return;
     }
 
@@ -454,6 +479,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
       setAiError(t('editor.err_cards'));
       return;
     }
+    if (nonEmpty.length > MAX_CARDS_PER_DECK) {
+      setAiError(t('editor.err_card_limit', { max: MAX_CARDS_PER_DECK }));
+      return;
+    }
 
     const saved = saveWebDeck({
       id: existingDeck?.id,
@@ -484,11 +513,28 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 
         <button
           type="submit"
-          className="h-9 px-4 rounded-md bg-primary text-primary-foreground font-medium text-sm cursor-pointer"
+          disabled={anyMediaBusy}
+          className="h-9 px-4 rounded-md bg-primary text-primary-foreground font-medium text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {existingDeck ? t('editor.update') : t('editor.save')}
         </button>
       </div>
+
+      {isFirebaseConfigured && !authUser && (
+        <div
+          role="status"
+          className="rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+        >
+          <span>{t('editor.local_only_notice')}</span>
+          <button
+            type="button"
+            onClick={() => void signInWithGoogle()}
+            className="font-medium text-foreground underline underline-offset-2 hover:opacity-80 cursor-pointer shrink-0"
+          >
+            {t('auth.sign_in')}
+          </button>
+        </div>
+      )}
 
       {/* Deck details */}
       <section className="flex items-start gap-4">
@@ -562,6 +608,7 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
+                maxLength={2000}
                 value={aiTopic}
                 onChange={(e) => {
                   setAiTopic(e.target.value);
@@ -575,26 +622,32 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                 aria-label={t('editor.count_label')}
                 className="h-9 shrink-0 self-start sm:self-auto flex items-center gap-0.5 px-1 rounded-md border border-border"
               >
-                {[3, 5, 8, 12].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setCardCount(n)}
-                    aria-pressed={cardCount === n}
-                    className={`h-7 min-w-8 px-2 rounded text-sm tabular-nums cursor-pointer transition-colors ${
-                      cardCount === n
-                        ? 'bg-muted text-foreground font-medium'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
-                <span className="pl-1 pr-2 text-xs text-muted-foreground">{t('editor.count_unit')}</span>
+                <button
+                  type="button"
+                  disabled={effectiveCardCount <= 10 || anyAIBusy}
+                  onClick={() => setCardCount((n) => Math.max(10, Math.min(n, maxGenerateCount) - 10))}
+                  aria-label={t('editor.count_decrease')}
+                  className="h-7 w-7 rounded flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="min-w-[4.5rem] px-1 text-center text-sm tabular-nums font-medium">
+                  {effectiveCardCount}{' '}
+                  <span className="text-xs font-normal text-muted-foreground">{t('editor.count_unit')}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={effectiveCardCount >= maxGenerateCount || anyAIBusy}
+                  onClick={() => setCardCount((n) => Math.min(maxGenerateCount, n + 10))}
+                  aria-label={t('editor.count_increase')}
+                  className="h-7 w-7 rounded flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
               </div>
               <button
                 type="button"
-                disabled={anyAIBusy}
+                disabled={anyAIBusy || effectiveCardCount <= 0}
                 onClick={() => void handleGenerate()}
                 className={`h-9 px-4 rounded-md text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   deckHasText || fill.busy
@@ -605,6 +658,13 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                 <span>{t('editor.generate')}</span>
               </button>
             </div>
+
+            {effectiveCardCount >= 20 && (
+              <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('editor.count_slow_warning')}</span>
+              </p>
+            )}
 
             {checkingColumns && (
               <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
@@ -654,15 +714,6 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
           </div>
         )}
 
-        {fill.result && (
-          <FillResultBar
-            result={fill.result}
-            canUndo={fill.canUndo}
-            onUndo={fill.undo}
-            onDismiss={fill.dismiss}
-            hint={kanjiFillHint}
-          />
-        )}
         {aiError && (
           <div className="text-xs font-semibold text-red-600 dark:text-red-400">{aiError}</div>
         )}
@@ -766,26 +817,40 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
                         {handle}
                         {fieldConfigs.map((cfg, fieldIdx) => {
                           const value = card.content[fieldIdx] ?? '';
-                          const byAI = fill.isAIFilled(card.id, fieldIds[fieldIdx]!, value);
+                          const fieldId = fieldIds[fieldIdx]!;
+                          const updateCell = (nextVal: string) =>
+                            setCards((prev) =>
+                              prev.map((c) =>
+                                c.id === card.id
+                                  ? {
+                                      ...c,
+                                      content: c.content.map((val, i) =>
+                                        i === fieldIdx ? nextVal : val
+                                      ),
+                                    }
+                                  : c
+                              )
+                            );
+                          if (cfg.type === 'image' || cfg.type === 'audio') {
+                            const cellKey = `${card.id}:${fieldId}`;
+                            return (
+                              <MediaFieldCell
+                                key={fieldId}
+                                kind={cfg.type}
+                                value={value}
+                                uid={currentUid}
+                                onChange={updateCell}
+                                onBusyChange={(busy) => setMediaCellBusy(cellKey, busy)}
+                              />
+                            );
+                          }
+                          const byAI = fill.isAIFilled(card.id, fieldId, value);
                           return (
                           <input
-                            key={fieldIds[fieldIdx]}
+                            key={fieldId}
                             type="text"
                             value={value}
-                            onChange={(e) =>
-                              setCards((prev) =>
-                                prev.map((c) =>
-                                  c.id === card.id
-                                    ? {
-                                        ...c,
-                                        content: c.content.map((val, i) =>
-                                          i === fieldIdx ? e.target.value : val
-                                        ),
-                                      }
-                                    : c
-                                )
-                              )
-                            }
+                            onChange={(e) => updateCell(e.target.value)}
                             lang={effectiveFieldLang(cfg)}
                             placeholder={t('editor.enter_field', { label: fieldPlaceholderNames[fieldIdx] })}
                             title={byAI ? t('editor.ai_filled') : undefined}
@@ -840,12 +905,24 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 
         <button
           type="button"
+          disabled={cards.length >= MAX_CARDS_PER_DECK}
           onClick={() => setCards((prev) => [...prev, createEmptyCard(fieldConfigs.length)])}
-          className="w-full h-10 rounded-md border border-dashed border-border text-sm text-muted-foreground flex items-center justify-center gap-2 hover:bg-muted/40 hover:text-foreground transition-colors cursor-pointer"
+          className="w-full h-10 rounded-md border border-dashed border-border text-sm text-muted-foreground flex items-center justify-center gap-2 hover:bg-muted/40 hover:text-foreground transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Plus className="w-4 h-4" /> {t('editor.add_card')}
         </button>
       </section>
+
+      {fill.result && (
+        <FillResultBar
+          result={fill.result}
+          canUndo={fill.canUndo}
+          onUndo={fill.undo}
+          onConfirm={fill.confirm}
+          onDismiss={fill.dismiss}
+          hint={kanjiFillHint}
+        />
+      )}
 
       {aiNotice && (
         <div
@@ -873,8 +950,10 @@ function EditorForm({ existingDeck }: { existingDeck?: StudyDeck }) {
 export default function EditorPage() {
   const { id } = useParams<{ id?: string }>();
   const { t } = useI18n();
-  const { decks, currentUid, authUser } = useWebStore();
+  const { decks, currentUid } = useWebStore();
   const existingDeck = id ? decks.find((d) => d.id === id) : undefined;
+  const ownedCount = decks.filter((d) => isOwnedDeck(d, currentUid)).length;
+  const atDeckLimit = !existingDeck && ownedCount >= MAX_OWNED_DECKS;
 
   if (existingDeck && !isOwnedDeck(existingDeck, currentUid)) {
     return <Navigate to={`/deck/${existingDeck.id}`} replace />;
@@ -883,16 +962,20 @@ export default function EditorPage() {
   return (
     <div className="min-h-dvh flex flex-col bg-background text-foreground">
       <Navbar />
-      {isFirebaseConfigured && !authUser ? (
-        <main className="flex-1 max-w-md w-full mx-auto px-4 sm:px-6 py-16 flex flex-col items-center justify-center text-center space-y-4">
-          <h1 className="text-xl font-semibold text-balance">{t('auth.sign_in_title')}</h1>
-          <button
-            type="button"
-            onClick={() => void signInWithGoogle()}
-            className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium cursor-pointer"
+      {atDeckLimit ? (
+        <main className="flex-1 max-w-md w-full mx-auto px-4 sm:px-6 py-16 flex flex-col items-center justify-center text-center space-y-3">
+          <h1 className="text-xl font-semibold text-balance">
+            {t('editor.deck_limit_title', { max: MAX_OWNED_DECKS })}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {t('editor.deck_limit_hint', { max: MAX_OWNED_DECKS })}
+          </p>
+          <Link
+            to="/my-decks"
+            className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center justify-center"
           >
-            {t('auth.continue_google')}
-          </button>
+            {t('nav.my_decks')}
+          </Link>
         </main>
       ) : (
         <EditorForm key={existingDeck?.id ?? 'new'} existingDeck={existingDeck} />

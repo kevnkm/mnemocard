@@ -8,13 +8,12 @@ struct GenerateDeckView: View {
   let onAdd: (Deck) -> Void
 
   @State private var topic: String
-  @State private var cardCount = 5
+  @State private var cardCount = 10
   @State private var isGenerating = false
   @State private var result: (deck: Deck, response: HybridResponse)?
   @State private var errorMessage: String?
 
   private let ai = HybridAI.shared
-  private let cardCounts = [3, 5, 8, 12]
 
   /// `initialTopic` starts the topic field, usually with the draft's title.
   init(initialTopic: String = "", onAdd: @escaping (Deck) -> Void) {
@@ -28,10 +27,13 @@ struct GenerateDeckView: View {
         Section {
           TextField("Topic or study notes", text: $topic, axis: .vertical)
             .lineLimit(3...8)
-          Picker("Cards", selection: $cardCount) {
-            ForEach(cardCounts, id: \.self) { Text("\($0)").tag($0) }
+          Stepper("\(cardCount) cards", value: $cardCount, in: 10...50, step: 10)
+            .disabled(isGenerating)
+        } footer: {
+          if cardCount >= 20 {
+            Label("Generating 20+ cards takes noticeably longer.", systemImage: "exclamationmark.triangle")
+              .foregroundStyle(.orange)
           }
-          .pickerStyle(.segmented)
         }
 
         Section {
