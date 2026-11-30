@@ -90,6 +90,8 @@
     "minutes_short": "{{count}}分",
     "answer_side": "答えの面",
     "autoplay": "音声を自動再生",
+    "scroll_sensitivity": "スクロール感度",
+    "scroll_sensitivity_hint": "マウスホイールやトラックパッドでスクロールしたときにカードが動く量です。",
     "interests": "興味",
     "interests_hint": "AI が生成する語呂合わせのパーソナライズに使われます。",
     "reset": "ローカルデータをリセット",

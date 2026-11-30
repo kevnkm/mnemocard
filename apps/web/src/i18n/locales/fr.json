@@ -91,6 +91,8 @@
     "minutes_short": "{{count}} min",
     "answer_side": "Face réponse",
     "autoplay": "Lecture audio automatique",
+    "scroll_sensitivity": "Sensibilité du défilement",
+    "scroll_sensitivity_hint": "De combien une carte bouge à chaque défilement de la molette ou du pavé tactile.",
     "interests": "Centres d’intérêt",
     "interests_hint": "Utilisés pour personnaliser les moyens mnémotechniques générés par l’IA.",
     "reset": "Réinitialiser les données locales",

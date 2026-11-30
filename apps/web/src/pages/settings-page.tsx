@@ -1,5 +1,13 @@
 import { Link } from 'react-router';
-import { INTEREST_CATEGORIES, LIBRARY_CATEGORIES, formatSubjectLabel } from '@mnemocard/core';
+import {
+  INTEREST_CATEGORIES,
+  LIBRARY_CATEGORIES,
+  SCROLL_SENSITIVITY_MAX,
+  SCROLL_SENSITIVITY_MIN,
+  SCROLL_SENSITIVITY_STEP,
+  formatSubjectLabel,
+  normalizeScrollSensitivity,
+} from '@mnemocard/core';
 
 import { Footer } from '@/components/footer';
 import { StableLabel } from '@/components/stable-label';
@@ -83,6 +91,36 @@ export default function SettingsPage() {
                 className="w-4 h-4 accent-primary"
               />
             </label>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 min-h-12">
+              <div className="min-w-0">
+                <label htmlFor="scroll-sensitivity" className="text-sm">
+                  {t('settings.scroll_sensitivity')}
+                </label>
+                <p className="text-xs text-muted-foreground mt-0.5 text-balance">
+                  {t('settings.scroll_sensitivity_hint')}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <input
+                  id="scroll-sensitivity"
+                  type="range"
+                  min={SCROLL_SENSITIVITY_MIN}
+                  max={SCROLL_SENSITIVITY_MAX}
+                  step={SCROLL_SENSITIVITY_STEP}
+                  value={preferences.scrollSensitivity}
+                  onChange={(e) =>
+                    updateWebPreferences({
+                      scrollSensitivity: normalizeScrollSensitivity(Number(e.target.value)),
+                    })
+                  }
+                  aria-valuetext={`${preferences.scrollSensitivity}×`}
+                  className="w-40 accent-primary cursor-pointer"
+                />
+                <span className="w-10 text-right text-sm tabular-nums">
+                  {preferences.scrollSensitivity}×
+                </span>
+              </div>
+            </div>
           </div>
         </section>
 

@@ -3,7 +3,9 @@ import {
   STARTER_STUDY_DECKS,
   createInitialSRSItem,
   isOwnedDeck,
+  normalizeScrollSensitivity,
   schedule,
+  SCROLL_SENSITIVITY_DEFAULT,
   type AnswerSide,
   type FieldConfig,
   type LocalCardProgress,
@@ -58,6 +60,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   dailyGoalMinutes: 15,
   answerSide: 'term',
   autoPlayAudio: true,
+  scrollSensitivity: SCROLL_SENSITIVITY_DEFAULT,
   preferredLanguage: 'en',
   onboardingCompleted: false,
   xp: 0,
@@ -134,6 +137,7 @@ function loadInitialSnapshot(): WebStoreSnapshot {
     ...DEFAULT_PREFERENCES,
     ...savedPrefs,
     interests: Array.isArray(savedPrefs.interests) ? savedPrefs.interests : [],
+    scrollSensitivity: normalizeScrollSensitivity(savedPrefs.scrollSensitivity),
   };
 
   return {

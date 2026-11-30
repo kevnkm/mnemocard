@@ -4,8 +4,12 @@ import {
   SKIM_FLICK_VELOCITY_PX_S,
   SKIM_WHEEL_DISCRETE_GAP_MS,
   SKIM_WHEEL_DOUBLE_GAP_MS,
+  SCROLL_SENSITIVITY_DEFAULT,
+  SCROLL_SENSITIVITY_MAX,
+  SCROLL_SENSITIVITY_MIN,
   detectMediaKind,
   getSkimPullThresholds,
+  normalizeScrollSensitivity,
   resolvePullRating,
   resolveReleaseRating,
   resolveSkimWheelSettle,
@@ -164,5 +168,24 @@ describe('stepSkimWheelDown & resolveSkimWheelSettle', () => {
       shouldCommit: true,
       rating: null,
     });
+  });
+});
+
+describe('normalizeScrollSensitivity', () => {
+  it('keeps in-range values on the 0.25 steps', () => {
+    expect(normalizeScrollSensitivity(1)).toBe(1);
+    expect(normalizeScrollSensitivity(1.25)).toBe(1.25);
+    expect(normalizeScrollSensitivity(1.3)).toBe(1.25);
+  });
+
+  it('clamps out-of-range values', () => {
+    expect(normalizeScrollSensitivity(0.1)).toBe(SCROLL_SENSITIVITY_MIN);
+    expect(normalizeScrollSensitivity(9)).toBe(SCROLL_SENSITIVITY_MAX);
+  });
+
+  it('falls back to the default for missing or junk values', () => {
+    expect(normalizeScrollSensitivity(undefined)).toBe(SCROLL_SENSITIVITY_DEFAULT);
+    expect(normalizeScrollSensitivity('2')).toBe(SCROLL_SENSITIVITY_DEFAULT);
+    expect(normalizeScrollSensitivity(Number.NaN)).toBe(SCROLL_SENSITIVITY_DEFAULT);
   });
 });

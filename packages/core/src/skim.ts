@@ -40,6 +40,23 @@ export const SKIM_WHEEL_DISCRETE_GAP_MS = 40;
 export const SKIM_WHEEL_DISCRETE_MIN_DY = 48;
 export const SKIM_WHEEL_SETTLE_MS = 380;
 
+/**
+ * User-set scroll sensitivity, a multiplier on how readily cards move. On web it scales how far
+ * a wheel/trackpad scroll moves the card; on mobile it divides the swipe distance and speed
+ * needed to change cards. Mobile apps mirror these bounds.
+ */
+export const SCROLL_SENSITIVITY_MIN = 0.5;
+export const SCROLL_SENSITIVITY_MAX = 2;
+export const SCROLL_SENSITIVITY_STEP = 0.25;
+export const SCROLL_SENSITIVITY_DEFAULT = 1;
+
+/** Clamps a stored sensitivity into range and onto the slider's steps; junk becomes the default. */
+export function normalizeScrollSensitivity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SCROLL_SENSITIVITY_DEFAULT;
+  const clamped = Math.min(SCROLL_SENSITIVITY_MAX, Math.max(SCROLL_SENSITIVITY_MIN, value));
+  return Math.round(clamped / SCROLL_SENSITIVITY_STEP) * SCROLL_SENSITIVITY_STEP;
+}
+
 export interface SkimWheelState {
   pull: number;
   lastEventMs: number;

@@ -91,6 +91,8 @@
     "minutes_short": "{{count}}m",
     "answer_side": "Answer side",
     "autoplay": "Auto-play audio",
+    "scroll_sensitivity": "Scroll sensitivity",
+    "scroll_sensitivity_hint": "How far a card moves with each mouse wheel or trackpad scroll.",
     "interests": "Interests",
     "interests_hint": "Used to tailor AI-generated mnemonics.",
     "reset": "Reset local data",

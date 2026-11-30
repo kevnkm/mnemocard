@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import {
-  ChevronDown,
-  ChevronUp,
-  Plus,
-  RefreshCw,
-} from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import {
   buildSkimFaces,
   getPreferredAudioFace,
@@ -32,10 +27,9 @@ import {
   useWebStore,
 } from '@/lib/local-store';
 import { AUTO_PLAY_DELAY_MS, speakField, stopWebSpeech } from '@/lib/speech';
+import { useSkimWheel } from '@/lib/use-skim-wheel';
 
 const TOP_RUBBER_BAND = 0.2;
-const WHEEL_MIN_DELTA = 28;
-const WHEEL_LOCK_MS = 420;
 
 function getReinsertGap(remainingCount: number): number {
   return Math.min(8, Math.max(3, Math.floor(remainingCount * 0.45)));
@@ -131,9 +125,11 @@ function ForYouFeed() {
   const [slide, setSlide] = useState<{ dir: 1 | -1; from: number }>({ dir: 1, from: 0 });
   const [pullOffset, setPullOffset] = useState(0);
   const [pullRating, setPullRating] = useState<Rating | 0>(0);
+  // Wheel pulls arrive in steps, so they ease into place; drags track the finger exactly.
+  const [wheelPulling, setWheelPulling] = useState(false);
   const pullOffsetRef = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
-  const wheelLockUntilRef = useRef(0);
+  const mainRef = useRef<HTMLElement>(null);
 
   const rebuildFeed = useCallback(() => {
     const items = buildHomeFeed(decks, progressMap, currentUid);
@@ -217,8 +213,9 @@ function ForYouFeed() {
     };
   }, [currentItem]);
 
+  /** `null` = scrolled past without a rating: move on and record nothing. */
   const commitNext = useCallback(
-    (rating: Rating = Rating.Good) => {
+    (rating: Rating | null = Rating.Good) => {
       stopWebSpeech();
       setSlide({ dir: 1, from: pullOffsetRef.current });
       pullOffsetRef.current = 0;
@@ -237,8 +234,8 @@ function ForYouFeed() {
         return;
       }
 
-      if (active.source !== 'recommended') {
-        const updated = recordWebCardReview(active.card.id, active.deck.id, rating);
+      if (rating !== null && active.source !== 'recommended') {
+        const updated = recordWebCardReview(active.deck.id, active.card.id, rating);
         setProgressOverrides((prev) => ({ ...prev, [active.card.id]: updated }));
       }
 
@@ -313,24 +310,28 @@ function ForYouFeed() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isDone, faces.length, safeFaceIdx, commitNext, goPrevious]);
 
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
-      if (isDone || !currentItem) return;
-      const now = Date.now();
-      if (now < wheelLockUntilRef.current) return;
-      if (Math.abs(e.deltaY) < WHEEL_MIN_DELTA || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      wheelLockUntilRef.current = now + WHEEL_LOCK_MS;
-      if (e.deltaY > 0) commitNext(Rating.Good);
-      else goPrevious();
+  useSkimWheel(mainRef, stageRef, Boolean(currentItem) && !isDone, {
+    commit: (rating) => commitNext(isViewingHistory ? null : rating),
+    previous: goPrevious,
+    stepFace: (delta) =>
+      setFaceIndex(Math.min(Math.max(safeFaceIdx + delta, 0), Math.max(faces.length - 1, 0))),
+    setPull: (offset, rating) => {
+      pullOffsetRef.current = offset;
+      setWheelPulling(offset !== 0);
+      setPullOffset(offset);
+      setPullRating(rating);
     },
-    [isDone, currentItem, commitNext, goPrevious]
-  );
+    isViewingHistory,
+    canGoPrevious,
+    sensitivity: preferences.scrollSensitivity,
+  });
 
   const handleVerticalDragMove = useCallback(
     (dy: number) => {
       // Track the finger 1:1, rubber-banding when there is nothing above.
       const offset = dy > 0 && !canGoPrevious ? dy * TOP_RUBBER_BAND : dy;
       pullOffsetRef.current = offset;
+      setWheelPulling(false);
       setPullOffset(offset);
       if (dy >= 0 || isViewingHistory) {
         setPullRating(0);
@@ -383,7 +384,7 @@ function ForYouFeed() {
 
   return (
     <main
-      onWheel={handleWheel}
+      ref={mainRef}
       className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 py-4 relative"
     >
       {libraryStatus === 'loading' ? (
@@ -438,7 +439,7 @@ function ForYouFeed() {
       ) : (
         <div className="w-full max-w-md flex flex-col items-center gap-3 h-full max-h-[640px]">
           {/* Reel Stage */}
-          <div className="w-full flex-1 min-h-0 flex items-center gap-3">
+          <div className="w-full flex-1 min-h-0 flex items-center">
             <div ref={stageRef} className="relative flex-1 h-full min-h-0">
               {/* Next card peeking behind; it rises toward full size as you pull up. */}
               {nextPreviewText && (
@@ -479,7 +480,11 @@ function ForYouFeed() {
                     }}
                     exit="exit"
                     transition={
-                      pullOffset !== 0 ? { duration: 0 } : { duration: 0.16, ease: 'easeOut' }
+                      pullOffset === 0
+                        ? { duration: 0.16, ease: 'easeOut' }
+                        : wheelPulling
+                          ? { duration: 0.12, ease: 'easeOut' }
+                          : { duration: 0 }
                     }
                     className="absolute inset-0 z-10"
                   >
@@ -503,27 +508,6 @@ function ForYouFeed() {
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
-
-            {/* Desktop Up/Down Controls */}
-            <div className="hidden sm:flex flex-col gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={goPrevious}
-                disabled={!canGoPrevious}
-                aria-label="Previous card"
-                className="w-9 h-9 rounded-full border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 cursor-pointer disabled:cursor-default"
-              >
-                <ChevronUp className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => commitNext(Rating.Good)}
-                aria-label="Next card"
-                className="w-9 h-9 rounded-full border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-              >
-                <ChevronDown className="w-4 h-4" />
-              </button>
             </div>
           </div>
         </div>

@@ -17,14 +17,10 @@ import {
   getPreferredAudioFace,
   getSkimPullThresholds,
   Rating,
-  resolveSkimWheelSettle,
   SKIM_CLASSIC_ADVANCE_PX,
   SKIM_FLICK_MIN_PULL_PX,
   SKIM_FLICK_VELOCITY_PX_S,
   SKIM_MIN_DWELL_MS,
-  SKIM_WHEEL_SETTLE_MS,
-  SKIM_WHEEL_UP_SCALE,
-  stepSkimWheelDown,
   type SkimFace,
   type StudyCard,
 } from '@mnemocard/core';
@@ -40,6 +36,7 @@ import {
   useWebStore,
 } from '@/lib/local-store';
 import { AUTO_PLAY_DELAY_MS, speakField, stopWebSpeech } from '@/lib/speech';
+import { useSkimWheel } from '@/lib/use-skim-wheel';
 
 const SHOW_CONTROLS_KEY = 'mnemocard.scroll.showControls';
 
@@ -49,21 +46,6 @@ function readShowControls(): boolean {
   } catch {
     return false;
   }
-}
-
-/** True when an element between `target` and `boundary` can still scroll in the wheel direction. */
-function canScrollInside(target: EventTarget | null, boundary: HTMLElement, dy: number): boolean {
-  let node = target instanceof HTMLElement ? target : null;
-  while (node && node !== boundary) {
-    const overflowY = getComputedStyle(node).overflowY;
-    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
-      if (dy > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight - 1 : node.scrollTop > 0) {
-        return true;
-      }
-    }
-    node = node.parentElement;
-  }
-  return false;
 }
 
 function seededShuffle(cards: StudyCard[], seed: number): StudyCard[] {
@@ -324,148 +306,21 @@ export function SkimView({
     setPullRating(0);
   };
 
-  // Mouse wheel / trackpad scrolling: a brief scroll advances with null eval;
-  // double (consecutive) scrolls activate the FSRS evaluation gauge (Again -> Easy).
-  const wheelActionsRef = useRef({
-    commit: (() => {}) as (rating: Rating | null) => void,
-    previous: () => {},
-    face: (() => {}) as (delta: number) => void,
-    isViewingHistory: false,
-  });
-  useEffect(() => {
-    wheelActionsRef.current = {
-      commit: (rating: Rating | null) => {
-        if (isViewingHistory) {
-          handleCommitNext(null);
-        } else {
-          handleCommitNext(rating);
-        }
-      },
-      previous: handleCommitPrevious,
-      face: (delta: number) =>
-        setFaceIndex(Math.min(Math.max(safeFaceIndex + delta, 0), Math.max(faces.length - 1, 0))),
-      isViewingHistory,
-    };
-  });
-
+  // Mouse wheel / trackpad: a brief scroll skips ahead, a second consecutive scroll rates.
   const hasCard = Boolean(currentCard) && !isFinished;
-  useEffect(() => {
-    const el = mainRef.current;
-    if (!el || !hasCard) return;
-    const HORIZ_THRESHOLD = 60;
-    const LOCK_MS = 380;
-
-    const st = {
-      x: 0,
-      pull: 0,
-      upPull: 0,
-      last: 0,
-      evalActive: false,
-      lockUntil: 0,
-      settleTimer: null as number | null,
-    };
-
-    const clearSettle = () => {
-      if (st.settleTimer !== null) {
-        window.clearTimeout(st.settleTimer);
-        st.settleTimer = null;
-      }
-    };
-
-    const resetPullVisuals = () => {
-      st.pull = 0;
-      st.upPull = 0;
-      st.last = 0;
-      st.evalActive = false;
-      setPullOffset(0);
-      setPullRating(0);
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) return; // pinch-zoom
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-      const dx = e.deltaX * unit;
-      const dy = e.deltaY * unit;
-      const vertical = Math.abs(dy) >= Math.abs(dx);
-      if (vertical && canScrollInside(e.target, el, dy)) return;
-      e.preventDefault();
-
-      const now = performance.now();
-      if (now < st.lockUntil) return;
-
-      if (!vertical) {
-        if (now - st.last > 200) st.x = 0;
-        st.last = now;
-        st.x += dx;
-        if (Math.abs(st.x) >= HORIZ_THRESHOLD) {
-          wheelActionsRef.current.face(st.x > 0 ? 1 : -1);
-          st.x = 0;
-          st.lockUntil = now + LOCK_MS;
-        }
-        return;
-      }
-
-      const height = stageRef.current?.clientHeight || 520;
-      const t = getSkimPullThresholds(height);
-
-      if (st.pull > 0 || dy > 0) {
-        st.upPull = 0;
-        const { next, rating } = stepSkimWheelDown(
-          { pull: st.pull, lastEventMs: st.last, evalActive: st.evalActive },
-          dy,
-          now,
-          t,
-          wheelActionsRef.current.isViewingHistory
-        );
-        st.pull = next.pull;
-        st.last = next.lastEventMs;
-        st.evalActive = next.evalActive;
-
-        setPullOffset(-st.pull);
-        setPullRating(rating);
-
-        clearSettle();
-        st.settleTimer = window.setTimeout(() => {
-          st.settleTimer = null;
-          const settled = resolveSkimWheelSettle(
-            { pull: st.pull, lastEventMs: st.last, evalActive: st.evalActive },
-            t,
-            wheelActionsRef.current.isViewingHistory
-          );
-          resetPullVisuals();
-
-          if (settled.shouldCommit) {
-            st.lockUntil = performance.now() + LOCK_MS;
-            wheelActionsRef.current.commit(settled.rating);
-          }
-        }, SKIM_WHEEL_SETTLE_MS);
-      } else {
-        // Scrolling up from rest navigates to the previous card.
-        st.last = now;
-        clearSettle();
-        st.upPull += -dy * SKIM_WHEEL_UP_SCALE;
-        setPullOffset(Math.min(SKIM_CLASSIC_ADVANCE_PX, st.upPull));
-        setPullRating(0);
-
-        if (st.upPull >= SKIM_CLASSIC_ADVANCE_PX) {
-          resetPullVisuals();
-          st.lockUntil = now + LOCK_MS;
-          wheelActionsRef.current.previous();
-        } else {
-          st.settleTimer = window.setTimeout(() => {
-            st.settleTimer = null;
-            resetPullVisuals();
-          }, SKIM_WHEEL_SETTLE_MS);
-        }
-      }
-    };
-
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      clearSettle();
-      el.removeEventListener('wheel', onWheel);
-    };
-  }, [hasCard]);
+  useSkimWheel(mainRef, stageRef, hasCard, {
+    commit: (rating) => handleCommitNext(isViewingHistory ? null : rating),
+    previous: handleCommitPrevious,
+    stepFace: (delta) =>
+      setFaceIndex(Math.min(Math.max(safeFaceIndex + delta, 0), Math.max(faces.length - 1, 0))),
+    setPull: (offset, rating) => {
+      setPullOffset(offset);
+      setPullRating(rating);
+    },
+    isViewingHistory,
+    canGoPrevious,
+    sensitivity: preferences.scrollSensitivity,
+  });
 
   if (!deck) {
     return (

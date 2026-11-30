@@ -91,6 +91,8 @@
     "minutes_short": "{{count}} min",
     "answer_side": "Lado de la respuesta",
     "autoplay": "Reproducir audio automáticamente",
+    "scroll_sensitivity": "Sensibilidad del desplazamiento",
+    "scroll_sensitivity_hint": "Cuánto se mueve una tarjeta con cada desplazamiento de la rueda del ratón o del trackpad.",
     "interests": "Intereses",
     "interests_hint": "Se usan para personalizar las mnemotecnias generadas por IA.",
     "reset": "Restablecer datos locales",

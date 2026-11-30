@@ -206,6 +206,8 @@ export type UserPreferences = {
   dailyGoalMinutes: number;
   answerSide: AnswerSide;
   autoPlayAudio: boolean;
+  /** Wheel/trackpad scroll sensitivity multiplier (see SCROLL_SENSITIVITY_*). Device-only. */
+  scrollSensitivity: number;
   preferredLanguage: string;
   onboardingCompleted?: boolean;
   xp: number;

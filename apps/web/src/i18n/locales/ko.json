@@ -90,6 +90,8 @@
     "minutes_short": "{{count}}분",
     "answer_side": "정답 면",
     "autoplay": "오디오 자동 재생",
+    "scroll_sensitivity": "스크롤 감도",
+    "scroll_sensitivity_hint": "마우스 휠이나 트랙패드로 스크롤할 때 카드가 움직이는 정도예요.",
     "interests": "관심사",
     "interests_hint": "AI가 만드는 기억법을 맞춤화하는 데 사용됩니다.",
     "reset": "로컬 데이터 초기화",
